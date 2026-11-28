@@ -89,6 +89,11 @@ export async function checkCanaryNcstUpdated(
   };
 }
 
+export interface GridSyncResult {
+  saved: number;
+  failedGridKeys: string[];
+}
+
 function collectOptions(label: string): GridCollectOptions<DistinctGrid> {
   return {
     onChunkDone: (done, total, chunk) =>
@@ -122,19 +127,25 @@ function selectGrids(gridKeys?: string[]): DistinctGrid[] {
 
 // --------------------------------------------------------------------------
 // 1. [실황 전용 수집] 1시간마다 1회만 호출 (getUltraSrtNcst만 238콜)
+// gridKeys를 주면 그 격자만 다시 받는다 (실패 격자 재수집용).
 // --------------------------------------------------------------------------
 export async function syncObservations(
   round = getNcstBaseDateTime(),
-): Promise<number> {
+  gridKeys?: string[],
+): Promise<GridSyncResult> {
   const serviceKey = requireKmaServiceKey();
   const { baseDate: ncstDate, baseTime: ncstTime } = round;
   const obsTimeStr = `${ncstDate.slice(0, 4)}-${ncstDate.slice(4, 6)}-${ncstDate.slice(6, 8)} ${ncstTime.slice(0, 2)}:00`;
   const createdAt = new Date().toISOString();
 
-  console.log(`[실황 수집] 관측기준: ${obsTimeStr} (238개 격자)`);
+  const grids = selectGrids(gridKeys);
+
+  console.log(
+    `[실황 수집] 관측기준: ${obsTimeStr} (${grids.length}개 격자${gridKeys ? ", 실패 격자 재수집" : ""})`,
+  );
 
   const { results, failed, outagePauses } = await collectGrids(
-    distinctGrids,
+    grids,
     (grid) =>
       fetchKmaWithRetry<KmaObservationItem>(
         `${BASE_URL}/getUltraSrtNcst?pageNo=1&numOfRows=10&dataType=JSON&base_date=${ncstDate}&base_time=${ncstTime}&nx=${grid.nx}&ny=${grid.ny}&authKey=${serviceKey}`,
@@ -193,21 +204,26 @@ export async function syncObservations(
   }
 
   console.log(`\n[실황 저장] ${observationsToInsert.length}건 DB 저장 완료!`);
-  if (observationsToInsert.length === 0) {
-    throw new Error(
-      `실황 수집 실패: ${ncstDate} ${ncstTime}의 모든 격자에 자료가 없습니다.`,
-    );
+  if (observationsToInsert.length > 0) {
+    await upsertObservationsBatch(observationsToInsert);
+    await upsertObservationReadModelBatch(hourlyToInsert);
+    // 이 관측 시각에 매칭되는 예보들로 정확도 집계 누적
+    await syncAccuracyForObservationTime(obsTimeStr);
   }
 
-  await upsertObservationsBatch(observationsToInsert);
-  await upsertObservationReadModelBatch(hourlyToInsert);
-  // 이 관측 시각에 매칭되는 예보들로 정확도 집계 누적
-  await syncAccuracyForObservationTime(obsTimeStr);
-
-  if (exceedsGridFailureLimit(failedGridKeys.length, distinctGrids.length)) {
+  // 실패 비율은 재수집이어도 전체 격자 기준으로 본다.
+  if (
+    exceedsGridFailureLimit(failedGridKeys.length, distinctGrids.length) ||
+    (observationsToInsert.length === 0 && failedGridKeys.length > 0)
+  ) {
     throw new GridFailureError(
       `실황 수집 실패: ${ncstDate} ${ncstTime} 격자 ${failedGridKeys.length}/${distinctGrids.length}개 요청 실패`,
       failedGridKeys,
+    );
+  }
+  if (observationsToInsert.length === 0) {
+    throw new Error(
+      `실황 수집 실패: ${ncstDate} ${ncstTime}의 모든 격자에 자료가 없습니다.`,
     );
   }
 
@@ -219,15 +235,11 @@ export async function syncObservations(
       failedGridKeys: failedGridKeys.join(","),
       outagePauses,
       totalGrids: distinctGrids.length,
+      requestedGrids: grids.length,
     });
   }
 
-  return observationsToInsert.length;
-}
-
-export interface ForecastSyncResult {
-  saved: number;
-  failedGridKeys: string[];
+  return { saved: observationsToInsert.length, failedGridKeys };
 }
 
 // --------------------------------------------------------------------------
@@ -237,7 +249,7 @@ export interface ForecastSyncResult {
 export async function syncForecasts(
   round = getVilageBaseDateTime(),
   gridKeys?: string[],
-): Promise<ForecastSyncResult> {
+): Promise<GridSyncResult> {
   const serviceKey = requireKmaServiceKey();
   const { baseDate: fcstDate, baseTime: fcstTime } = round;
   const baseTimeStr = `${fcstDate.slice(0, 4)}-${fcstDate.slice(4, 6)}-${fcstDate.slice(6, 8)} ${fcstTime.slice(0, 2)}:00`;

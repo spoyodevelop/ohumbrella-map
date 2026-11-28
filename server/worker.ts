@@ -1,9 +1,10 @@
 import cron from "node-cron";
 import https from "node:https";
-import { reportServerError } from "./monitoring.ts";
+import { reportServerError, reportServerWarning } from "./monitoring.ts";
 import {
   getNcstBaseDateTime,
   getVilageBaseDateTime,
+  isLastForecastRetryOfRound,
   isLastNcstCheckOfRound,
 } from "./weather/kmaTime.ts";
 import { createWorkerQueue } from "./workerQueue.ts";
@@ -21,6 +22,8 @@ const registerKstSchedule: RegisterSchedule = (expression, task) => {
 };
 
 let lastSyncedObservationRound = "";
+// 같은 실황 회차 안에서 다시 받을 실패 격자.
+let pendingObservation: { key: string; gridKeys: string[] } | null = null;
 // 재수집할 예보 회차. gridKeys가 없으면 전체 격자를 다시 받는다.
 let pendingForecast: { key: string; gridKeys?: string[] } | null = null;
 let workerStarted = false;
@@ -88,13 +91,80 @@ export function startWorker(
     throw new Error("수집 워커가 이미 시작되었습니다.");
   }
 
+  // 회차 실패는 그 회차의 마지막 기회에서만 헬스체크를 울린다.
+  // 그 전에는 다음 재시도에서 채워질 수 있으니 경고로만 남긴다.
+  async function reportRoundFailure(
+    err: unknown,
+    source: string,
+    healthcheckUrl: string | undefined,
+    final: boolean,
+  ) {
+    if (final) {
+      console.error(`[${source} 최종 실패]`, err);
+      reportServerError(err, source);
+      await pingHealthcheck(healthcheckUrl, err);
+      return;
+    }
+    console.warn(`[${source} 실패, 재시도 예정]`, err);
+    reportServerWarning(
+      err instanceof Error ? err.message : String(err),
+      source,
+      { final: "no" },
+    );
+  }
+
+  async function collectObservation(
+    round: ReturnType<typeof getNcstBaseDateTime>,
+    gridKeys: string[] | undefined,
+    lastCheck: boolean,
+  ) {
+    const key = `${round.baseDate} ${round.baseTime}`;
+    try {
+      const { failedGridKeys } = await syncObservations(round, gridKeys);
+      lastSyncedObservationRound = key;
+      pendingObservation = failedGridKeys.length
+        ? { key, gridKeys: failedGridKeys }
+        : null;
+      await pingHealthcheck(process.env.HEALTHCHECK_NCST_URL);
+    } catch (err) {
+      if (err instanceof GridFailureError) {
+        // 받은 격자는 저장됐으니 다음 확인에서는 실패 격자만 다시 받는다.
+        lastSyncedObservationRound = key;
+        pendingObservation = { key, gridKeys: err.failedGridKeys };
+      }
+      await reportRoundFailure(
+        err,
+        "worker.observation",
+        process.env.HEALTHCHECK_NCST_URL,
+        lastCheck,
+      );
+    }
+  }
+
   // 매시간 40~58분 사이 2분 간격으로 새 실황 확인
   registerSchedule("40-58/2 * * * *", async () => {
     const checkedAt = new Date();
     const round = getNcstBaseDateTime(checkedAt);
+    const roundKey = `${round.baseDate} ${round.baseTime}`;
     await enqueue(
       `observation:${round.baseDate}:${round.baseTime}`,
       async () => {
+        const lastCheck = isLastNcstCheckOfRound(checkedAt);
+        if (pendingObservation && pendingObservation.key !== roundKey) {
+          pendingObservation = null;
+        }
+        if (pendingObservation) {
+          console.log(
+            `[워커] 실황 ${roundKey} 실패 격자 ${pendingObservation.gridKeys.length}개 재수집`,
+          );
+          await collectObservation(
+            round,
+            pendingObservation.gridKeys,
+            lastCheck,
+          );
+          return;
+        }
+
         let canary: Awaited<ReturnType<typeof checkCanaryNcstUpdated>>;
         try {
           canary = await checkCanaryNcstUpdated(
@@ -103,36 +173,27 @@ export function startWorker(
           );
         } catch (err) {
           // 카나리 1개 요청 실패는 2분 뒤 다음 확인에서 다시 본다.
-          // 회차의 마지막 확인(58분)에서도 실패할 때만 헬스체크를 울린다.
-          console.error("[워커 실황 카나리 에러]", err);
-          reportServerError(err, "worker.observation.canary");
-          if (isLastNcstCheckOfRound(checkedAt)) {
-            await pingHealthcheck(process.env.HEALTHCHECK_NCST_URL, err);
-          }
+          await reportRoundFailure(
+            err,
+            "worker.observation.canary",
+            process.env.HEALTHCHECK_NCST_URL,
+            lastCheck,
+          );
           return;
         }
 
-        try {
-          if (canary.updated) {
-            console.log(
-              `[워커] 새 실황(${canary.baseTime}) 감지! 전국 실황 수집 실행`,
-            );
-            await syncObservations(round);
-            lastSyncedObservationRound = `${canary.baseDate} ${canary.baseTime}`;
-            await pingHealthcheck(process.env.HEALTHCHECK_NCST_URL);
-          } else if (
-            canary.lastCheckOfRound &&
-            `${canary.baseDate} ${canary.baseTime}` !==
-              lastSyncedObservationRound
-          ) {
-            throw new Error(
-              `실황 ${canary.baseDate} ${canary.baseTime} 자료가 58분까지 열리지 않았습니다.`,
-            );
-          }
-        } catch (err) {
-          console.error("[워커 실황 확인·수집 에러]", err);
-          reportServerError(err, "worker.observation");
-          await pingHealthcheck(process.env.HEALTHCHECK_NCST_URL, err);
+        if (canary.updated) {
+          console.log(
+            `[워커] 새 실황(${canary.baseTime}) 감지! 전국 실황 수집 실행`,
+          );
+          await collectObservation(round, undefined, lastCheck);
+        } else if (lastCheck && roundKey !== lastSyncedObservationRound) {
+          await reportRoundFailure(
+            new Error(`실황 ${roundKey} 자료가 58분까지 열리지 않았습니다.`),
+            "worker.observation",
+            process.env.HEALTHCHECK_NCST_URL,
+            true,
+          );
         }
       },
     );
@@ -141,7 +202,7 @@ export function startWorker(
   async function collectForecast(
     round: ReturnType<typeof currentForecastRound>,
     gridKeys?: string[],
-    isRetry = false,
+    final = false,
   ): Promise<void> {
     try {
       const { failedGridKeys } = await syncForecasts(round, gridKeys);
@@ -156,9 +217,12 @@ export function startWorker(
         gridKeys:
           err instanceof GridFailureError ? err.failedGridKeys : gridKeys,
       };
-      console.error("[워커 단기예보 에러]", err);
-      reportServerError(err, "worker.forecast");
-      if (isRetry) await pingHealthcheck(process.env.HEALTHCHECK_FCST_URL, err);
+      await reportRoundFailure(
+        err,
+        "worker.forecast",
+        process.env.HEALTHCHECK_FCST_URL,
+        final,
+      );
     }
   }
 
@@ -170,8 +234,10 @@ export function startWorker(
   });
 
   // 실패한 발표 회차의 실패 격자만 10분 간격으로 다시 수집한다.
+  // 다음 발표 직전 재시도까지 실패가 남으면 그때 헬스체크를 울린다.
   registerSchedule("5,15,25,35,45,55 * * * *", async () => {
     if (!pendingForecast) return;
+    const retriedAt = new Date();
     const round = currentForecastRound();
     if (round.key !== pendingForecast.key) {
       pendingForecast = null;
@@ -183,7 +249,11 @@ export function startWorker(
     await enqueue(`forecast:${round.key}`, async () => {
       const pending = pendingForecast;
       if (pending?.key === round.key)
-        await collectForecast(round, pending.gridKeys, true);
+        await collectForecast(
+          round,
+          pending.gridKeys,
+          isLastForecastRetryOfRound(retriedAt),
+        );
     });
   });
 

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   calculateLeadHours,
   getNcstBaseDateTime,
+  isLastForecastRetryOfRound,
   getVilageBaseDateTime,
   isLastNcstCheckOfRound,
 } from "./kmaTime.ts";
@@ -49,4 +50,14 @@ test("예보 선행 시간은 날짜가 바뀌어도 계산한다", () => {
 test("실황 마지막 확인은 한국 시간 58분부터다", () => {
   assert.equal(isLastNcstCheckOfRound(new Date("2026-11-22T02:56:00Z")), false);
   assert.equal(isLastNcstCheckOfRound(new Date("2026-11-22T02:58:00Z")), true);
+});
+
+test("다음 발표 05분 재시도가 이 회차의 마지막 재시도다", () => {
+  // KST = UTC+9
+  const kst = (h: number, m: number) =>
+    new Date(Date.UTC(2026, 10, 28, h - 9, m));
+  assert.equal(isLastForecastRetryOfRound(kst(14, 5)), true);
+  assert.equal(isLastForecastRetryOfRound(kst(13, 55)), false);
+  assert.equal(isLastForecastRetryOfRound(kst(11, 25)), false);
+  assert.equal(isLastForecastRetryOfRound(kst(2, 5)), true);
 });

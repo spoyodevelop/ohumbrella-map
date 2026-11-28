@@ -73,3 +73,10 @@ export function calculateLeadHours(baseStr: string, targetStr: string): number {
   const diffMs = parseTime(targetStr) - parseTime(baseStr);
   return Math.max(0, Math.round(diffMs / (1000 * 60 * 60)));
 }
+
+// 10분 뒤면 발표 회차가 바뀌는 시점(다음 발표 05분 재시도)이 이 회차의 마지막 재시도다.
+export function isLastForecastRetryOfRound(d = new Date()): boolean {
+  const now = getVilageBaseDateTime(d);
+  const next = getVilageBaseDateTime(new Date(d.getTime() + 10 * 60 * 1000));
+  return now.baseDate !== next.baseDate || now.baseTime !== next.baseTime;
+}
