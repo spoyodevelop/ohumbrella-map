@@ -1,8 +1,6 @@
 import { db } from "../db.ts";
 import type {
   CurrentWeatherResponse,
-  RainfallDailyAvg,
-  RainfallPeriodKey,
   RainfallTotalResponse,
   SidoStatsResponse,
   SurpriseRainResponse,
@@ -26,9 +24,9 @@ import {
   assembleRainfallTotalResponse,
   AUTUMN_RANGE,
   WINTER_RAIN_SINCE,
-  WINTER_RAIN_UNTIL,
-  type RainfallTotalRow,
 } from "./rainfallTotal.ts";
+import { AUTUMN_RAINFALL_ROWS } from "./autumnRainfall.ts";
+import { readWinterDailyAvg, readWinterRainfallRows } from "./rainfallStore.ts";
 
 // 전국 252개 시군구 최신 날씨 + 실측 확률 일괄 반환
 export async function getLatestWeather(): Promise<CurrentWeatherResponse> {
@@ -150,104 +148,20 @@ export async function getSurpriseRain(): Promise<SurpriseRainResponse> {
   );
 }
 
-// 한 기간(since 포함, until 제외) 동안 시군구별로 관측된 강수량과 강수 시간·기온을 모은다.
-// 가장 많이 온 한 시간은 같은 시군구에서 강수량이 같으면 이른 시각을 고른다.
-async function queryRainfallPeriod(
-  period: RainfallPeriodKey,
-  since: string,
-  until: string,
-): Promise<RainfallTotalRow[]> {
-  const res = await db.execute({
-    sql: `
-      WITH ranked AS (
-        SELECT
-          time,
-          sigungu_code,
-          sido_code,
-          name,
-          rn1,
-          pty,
-          tmp,
-          ROW_NUMBER() OVER (
-            PARTITION BY sigungu_code ORDER BY rn1 DESC, time ASC
-          ) AS peak_rank
-        FROM hourly_weather
-        WHERE time >= ? AND time < ?
-      )
-      SELECT
-        sigungu_code as sigunguCode,
-        ? as period,
-        MAX(sido_code) as sidoCode,
-        MAX(name) as name,
-        COALESCE(SUM(rn1), 0) as totalMm,
-        SUM(CASE WHEN rn1 > 0 OR pty > 0 THEN 1 ELSE 0 END) as wetHours,
-        SUM(CASE WHEN pty IN (2, 3, 6, 7) THEN 1 ELSE 0 END) as snowHours,
-        AVG(CASE WHEN rn1 > 0 OR pty > 0 THEN tmp END) as rainAvgTmp,
-        MAX(CASE WHEN rn1 > 0 OR pty > 0 THEN tmp END) as rainMaxTmp,
-        COALESCE(MAX(rn1), 0) as peakMm,
-        MAX(CASE WHEN peak_rank = 1 THEN time END) as peakTime,
-        MIN(time) as firstTime,
-        MAX(time) as lastTime
-      FROM ranked
-      GROUP BY sigungu_code
-    `,
-    args: [since, until, period],
-  });
-  return res.rows as unknown as RainfallTotalRow[];
-}
-
-async function queryWinterDaily(
-  since: string,
-  until: string,
-): Promise<RainfallDailyAvg[]> {
-  const res = await db.execute({
-    sql: `
-      SELECT
-        substr(time, 1, 10) as date,
-        ROUND(COALESCE(SUM(rn1), 0) / COUNT(DISTINCT sigungu_code), 1) as avgMm,
-        ROUND(COALESCE(MAX(rn1), 0), 1) as max1hMm
-      FROM hourly_weather
-      WHERE time >= ? AND time < ?
-      GROUP BY date
-      ORDER BY date ASC
-    `,
-    args: [since, until],
-  });
-  return res.rows as unknown as RainfallDailyAvg[];
-}
-
-// 가을 전체 기록은 다시 바뀌지 않으므로 프로세스마다 한 번만 읽는다.
-let autumnRowsCache: Promise<RainfallTotalRow[]> | null = null;
-
-function autumnRows(): Promise<RainfallTotalRow[]> {
-  if (!autumnRowsCache) {
-    autumnRowsCache = queryRainfallPeriod(
-      "autumn",
-      AUTUMN_RANGE.since,
-      AUTUMN_RANGE.until,
-    );
-    autumnRowsCache.catch(() => {
-      autumnRowsCache = null;
-    });
-  }
-  return autumnRowsCache;
-}
-
-// 올가을 전체(9/13~11/30)와 12월 5일 이후 겨울 장마 누적 강수량을 시군구별로 비교한다.
+// 올가을은 끝난 기간이라 코드에 고정한 집계를 쓰고(scripts/build-autumn-rainfall.ts),
+// 겨울 장마는 수집 때 갱신한 누적 표에서 시군구 252행과 날짜별 요약만 읽는다.
 export async function getRainfallTotal(): Promise<RainfallTotalResponse> {
-  const winterUpperBound = WINTER_RAIN_UNTIL ?? "9999";
-  const [winterRows, cachedAutumnRows, daily] = await Promise.all([
-    queryRainfallPeriod("winter", WINTER_RAIN_SINCE, winterUpperBound),
-    autumnRows(),
-    queryWinterDaily(WINTER_RAIN_SINCE, winterUpperBound),
+  const [winterRows, daily] = await Promise.all([
+    readWinterRainfallRows(db),
+    readWinterDailyAvg(db),
   ]);
 
-  const autumnSince = cachedAutumnRows.reduce<string | null>(
+  const autumnSince = AUTUMN_RAINFALL_ROWS.reduce<string | null>(
     (earliest, row) =>
       !earliest || row.firstTime < earliest ? row.firstTime : earliest,
     null,
   );
-  const autumnUntil = cachedAutumnRows.reduce<string | null>(
+  const autumnUntil = AUTUMN_RAINFALL_ROWS.reduce<string | null>(
     (latest, row) => (!latest || row.lastTime > latest ? row.lastTime : latest),
     null,
   );
@@ -264,7 +178,7 @@ export async function getRainfallTotal(): Promise<RainfallTotalResponse> {
       },
       winter: { since: WINTER_RAIN_SINCE, until: winterUntil },
     },
-    [...cachedAutumnRows, ...winterRows],
+    [...AUTUMN_RAINFALL_ROWS, ...winterRows],
     daily,
   );
 }

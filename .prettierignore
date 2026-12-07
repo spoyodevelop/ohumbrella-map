@@ -7,3 +7,4 @@ coverage/
 server/commute/grids.ts
 package-lock.json
 yarn.lock
+server/weather/autumnRainfall.ts
