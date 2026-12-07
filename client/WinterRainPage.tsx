@@ -12,7 +12,13 @@ import {
 } from "./components/map/RainfallPanel";
 import { useKoreaMap } from "./hooks/useKoreaMap";
 import { useRainfallTotal } from "./hooks/useRainfallTotal";
-import { daysBetween, formatDay, formatHour } from "./lib/formatTime";
+import {
+  daysBetween,
+  formatDay,
+  formatDotDateRange,
+  formatHour,
+  koreanDays,
+} from "./lib/formatTime";
 import {
   countRegionsAtRatio,
   formatMm,
@@ -29,14 +35,6 @@ import {
 import "./lib/region.css";
 import "./rain-page.css";
 
-function koreanDaysLabel(days: number): string {
-  if (days === 2) return "이틀";
-  if (days === 3) return "사흘";
-  if (days === 4) return "나흘";
-  if (days === 5) return "닷새";
-  return `${days}일`;
-}
-
 // 겨울 장마 특집: 12월 5일 이후 누적 강수량을 올가을 전체(9월 13일~11월 30일)와 비교한다.
 export function WinterRainPage() {
   const mapState = useKoreaMap();
@@ -47,6 +45,14 @@ export function WinterRainPage() {
   const [searchMapError, setSearchMapError] = useState("");
   const initialRegionStarted = useRef(false);
   const initialRegionApplied = useRef(false);
+
+  useEffect(() => {
+    const prevTitle = document.title;
+    document.title = "12월의 겨울 장마 — 아 맞다 우산";
+    return () => {
+      document.title = prevTitle;
+    };
+  }, []);
 
   const data = rainfall.data;
   const summary = winterSummary(data);
@@ -63,6 +69,9 @@ export function WinterRainPage() {
     winter?.until != null ? daysBetween(winter.since, winter.until) : null;
   const autumnDays =
     autumn?.until != null ? daysBetween(autumn.since, autumn.until) : null;
+  const winterSpan = winterDays ? koreanDays(winterDays) : "며칠";
+  const heroDateRange =
+    winter?.until != null ? formatDotDateRange(winter.since, winter.until) : "";
 
   // URL 쿼리(?region=11240)로 들어오면 시도 목록이 준비된 뒤 해당 시군구로 바로 이동한다.
   useEffect(() => {
@@ -137,32 +146,39 @@ export function WinterRainPage() {
 
   const daily = data?.daily ?? [];
   const dailyMaxMm = daily.reduce((max, day) => Math.max(max, day.avgMm), 0);
+  const isOverHalfNation =
+    summary.total > 0 && summary.overHalf > summary.total / 2;
 
   return (
     <main className="rain-page winter-page">
       <header className="rain-hero">
         <div className="hero-copy">
+          {heroDateRange && (
+            <p className="section-kicker">{heroDateRange} 기상 기록</p>
+          )}
           <h1>
             겨울 <span>장마?</span>
           </h1>
           <p className="hero-description">
-            12월에 눈 대신 비가 며칠째 이어졌어요.
+            패딩 위에 우산을 펼친 12월의 {winterSpan}이 이어졌어요.
             {data && autumnDays && winterDays ? (
               <>
-                <br />단 {winterDays}일 만에 올가을({autumnDays}일) 강수량의
-                절반을 넘긴 동네가
                 <br />
-                전국 {summary.total}곳 중 {summary.overHalf}곳이에요.
+                올가을 내내({autumnDays}일) 내린 비의 절반 이상을
+                <br />단 {winterDays}일 만에 채운 동네가{" "}
+                {isOverHalfNation
+                  ? `전국의 절반(${summary.overHalf}곳)을 넘겼어요.`
+                  : `전국 ${summary.total}곳 중 ${summary.overHalf}곳이에요.`}
               </>
             ) : (
               <>
                 <br />
-                올가을 강수량과 이번 12월 강수량을 시군구별로 비교했어요.
+                올가을 강수량과 이번 12월 강수량을 동네별로 살펴봐요.
               </>
             )}
           </p>
           <a className="explore-link" href="#winter-map">
-            지도에서 보기 <span aria-hidden="true">↓</span>
+            우리 동네 기록 찾아보기 <span aria-hidden="true">↓</span>
           </a>
         </div>
         <section
@@ -172,7 +188,7 @@ export function WinterRainPage() {
           <div className="featured-top">
             <span className="record-stamp">
               {autumnDays && winterDays
-                ? `올가을 ${autumnDays}일 vs 겨울 장마 ${winterDays}일`
+                ? `가을 ${autumnDays}일 vs 겨울 ${winterDays}일`
                 : "올가을 전체와 비교"}
             </span>
             <span className="rain-mark" aria-hidden="true">
@@ -183,7 +199,7 @@ export function WinterRainPage() {
             <>
               <p className="featured-place">{topRegionFullName}</p>
               <p className="winter-featured-sub">
-                {winterDays ? `단 ${winterDays}일 만에 ` : ""}올가을 강수량의{" "}
+                올가을 내내 온 비를 {winterSpan} 만에 넘어선{" "}
                 {formatPercent(topRegion.ratio)}
               </p>
               <div className="story-numbers">
@@ -211,10 +227,12 @@ export function WinterRainPage() {
                 data-track-source="winter_featured"
                 onClick={() => showRegion(topRegion.code)}
               >
-                이 동네 기록 보기 <span aria-hidden="true">↗</span>
+                {topRegion.name} 기록 자세히 보기{" "}
+                <span aria-hidden="true">↓</span>
               </button>
               <p className="featured-caption">
-                전국 {summary.total}곳 중 올가을 대비 비율이 가장 높은 곳이에요.
+                전국 {summary.total}개 시군구 중 가을 대비 겨울비가 가장 매섭게
+                쏟아진 곳이에요.
               </p>
             </>
           ) : (
@@ -233,20 +251,25 @@ export function WinterRainPage() {
         aria-labelledby="winter-map-heading"
       >
         <div className="explorer-heading">
-          <h2 id="winter-map-heading">우리 동네도 겨울에 폭우가 내렸을까?</h2>
+          <h2 id="winter-map-heading">
+            지도 위에서 보는 {winterSpan}간의 겨울비
+          </h2>
         </div>
         <p className="map-description">
           올가을(
           {autumn?.until
             ? `${formatDay(autumn.since)}~${formatDay(autumn.until)}`
             : "9월 13일~11월 30일"}
-          )에 내린 비와 올겨울(12월 5일 이후)에 내린 비를 동네별로 비교했어요.
-          올가을 강수량과 비교해 이번 겨울 비가 많이 온 동네일수록 진하게
-          보여요.
+          )과 이번 겨울 {winterSpan}(
+          {winter?.until
+            ? `${formatDay(winter.since)}~${formatDay(winter.until)}`
+            : "12월 5일 이후"}
+          )의 강수량을 동네별로 나란히 놓아봤어요. 지도의 색이 짙을수록 가을에
+          비해 유독 많은 겨울비가 내린 곳이에요.
         </p>
         <p className="record-period">
           {winter?.until
-            ? `겨울 장마 관측: ${formatHour(winter.since)}~${formatHour(winter.until)} · 기상청 초단기실황`
+            ? `관측 기간: ${formatHour(winter.since)}~${formatHour(winter.until)} · 기상청 초단기실황`
             : rainfall.errorMessage
               ? "기록 기간을 불러오지 못했어요."
               : data
@@ -254,7 +277,12 @@ export function WinterRainPage() {
                 : "기록 기간을 불러오는 중이에요."}
         </p>
         <div className="rainfall-controls">
-          <RainfallViewSwitch view={view} onChange={setView} />
+          <RainfallViewSwitch
+            view={view}
+            onChange={setView}
+            winterDays={winterDays}
+            autumnDays={autumnDays}
+          />
           {view === "ratio" && (
             <RainfallThresholdControl
               value={minRatio}
@@ -336,8 +364,8 @@ export function WinterRainPage() {
               ))}
             <p className="map-hint">
               {mapState.currentSido
-                ? `${mapState.currentSido.name} · 구/군을 선택해 보세요`
-                : "지역을 눌러 그 동네의 강수량을 살펴보세요"}
+                ? `${mapState.currentSido.name} · 구·군을 눌러 상세 기록을 확인해 보세요`
+                : "지도를 눌러 동네별 비 기록을 열어보세요"}
             </p>
           </section>
           <div className="record-sidebar">
@@ -362,7 +390,7 @@ export function WinterRainPage() {
                   className="all-records"
                   onClick={mapState.showNationalMap}
                 >
-                  전국으로 돌아가기 ↗
+                  전국 지도로 돌아가기
                 </button>
               </section>
             ) : (
@@ -374,6 +402,11 @@ export function WinterRainPage() {
                   void mapState.locateUser();
                 }}
                 isLocating={mapState.isLocating}
+                title="우리 동네는 어땠을까?"
+                intro={`시·군·구 이름으로 ${winterSpan}간의 기록을 찾아보세요.`}
+                placeholder="예: 마포구, 양양군, 해운대구"
+                locateLabel="현재 위치로 바로 찾기"
+                emptyMessage="찾으시는 동네가 없어요. 시·군·구 이름으로 입력해 보세요."
               />
             )}
             <RainfallRanking
@@ -397,48 +430,51 @@ export function WinterRainPage() {
           >
             <div className="daily-copy">
               <h2 id="winter-daily-heading">
-                {winterDays
-                  ? `${koreanDaysLabel(winterDays)} 내내 눈 대신 비가 왔어요`
-                  : "12월 5일부터 눈 대신 비가 왔어요"}
+                {summary.totalSnowHours === 0
+                  ? summary.warmestRain
+                    ? `12월인데 최고 ${formatTmp(summary.warmestRain.tmp)}, 눈은 단 한 시간도 내리지 않았어요`
+                    : "12월인데 눈은 단 한 시간도 내리지 않았어요"
+                  : `${winterSpan} 동안 눈 대신 비가 이어졌어요`}
               </h2>
               <p>
-                12월 5일부터 동네마다 평균 <b>{summary.avgWetHours}시간</b> 비가
-                내렸어요.
+                12월 5일부터 {winterSpan} 동안 동네마다 평균{" "}
+                <b>{summary.avgWetHours}시간</b> 비가 이어졌어요.
                 {summary.avgRainTmp != null && (
                   <>
                     {" "}
-                    비 올 때 전국 평균 기온은{" "}
+                    비가 내리는 동안 전국 평균 기온은{" "}
                     <b>{formatTmp(summary.avgRainTmp)}</b>
                     {summary.warmestRain ? (
                       <>
-                        였고, {summary.warmestRain.name}에서는{" "}
-                        <b>{formatTmp(summary.warmestRain.tmp)}</b>까지
-                        올라갔어요.
+                        , {summary.warmestRain.name}는 봄날 같은{" "}
+                        <b>{formatTmp(summary.warmestRain.tmp)}</b>까지 올랐죠.
                       </>
                     ) : (
-                      <>였어요.</>
+                      <>였죠.</>
                     )}
                   </>
                 )}{" "}
                 {summary.totalSnowHours === 0 ? (
                   <>
-                    이렇게 포근해서 전국 어디에서도 눈은 한 시간도 관측되지
-                    않았어요.
+                    이례적으로 포근했던 공기 탓에 전국 {summary.total}곳
+                    어디에서도 눈은 단 한 시간조차 관측되지 않았어요.
                   </>
                 ) : (
                   <>
                     눈이나 진눈깨비가 관측된 시간은 전국을 합쳐{" "}
-                    <b>{summary.totalSnowHours}시간</b>이었어요.
+                    <b>{summary.totalSnowHours}시간</b>에 그쳤어요.
                   </>
                 )}
               </p>
               <p>
-                올가을 기록은 시군구 수집을 시작한 9월 13일부터 11월
-                30일까지예요.
+                올가을 강수량은 시군구별 수집을 시작한 9월 13일부터 11월
+                30일까지의 기록이에요.
               </p>
             </div>
             <div className="daily-chart">
-              <p className="daily-caption">날짜별 전국 시군구 평균 강수량</p>
+              <p className="daily-caption">
+                {winterSpan} 중 언제 가장 많이 내렸을까?
+              </p>
               <ol aria-label="12월 5일 이후 날짜별 전국 평균 강수량">
                 {daily.map((day) => (
                   <li key={day.date}>
@@ -456,15 +492,16 @@ export function WinterRainPage() {
                 ))}
               </ol>
               <small>
-                기상청 초단기실황 기준이에요. 252개 시군구에서 매시간 관측된
-                강수량을 하루 단위로 더한 뒤 평균을 냈어요.
+                날짜별 전국 시군구 평균 강수량(기상청 초단기실황 기준).{" "}
+                {summary.total}개 시군구의 시간당 강수량을 하루 단위로 합산해
+                평균을 냈어요.
               </small>
             </div>
           </section>
         )}
         <p>
-          자료제공 및 출처: 기상청 초단기실황. 시군구마다 매시간 관측된 1시간
-          강수량을 더했어요. 시도 값은 소속 시군구의 평균이에요.
+          데이터 출처: 기상청 초단기실황 · 전국 252개 시군구의 매시간 강수량을
+          합산했으며, 시·도 수치는 소속 시군구의 평균값이에요.
         </p>
       </footer>
     </main>

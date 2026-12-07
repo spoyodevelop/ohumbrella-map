@@ -44,3 +44,23 @@ export function daysBetween(since: string, until: string): number {
     Math.round((toDayMs(until) - toDayMs(since)) / (24 * 60 * 60 * 1000)) + 1
   );
 }
+
+// 2~5일은 고유어(이틀·사흘·나흘·닷새)로, 그 외에는 "N일"로 돌려준다.
+export function koreanDays(days: number): string {
+  if (days === 2) return "이틀";
+  if (days === 3) return "사흘";
+  if (days === 4) return "나흘";
+  if (days === 5) return "닷새";
+  return `${days}일`;
+}
+
+// "2026-12-05 ...", "2026-12-07 ..." → "2026. 12. 05 – 12. 07"
+export function formatDotDateRange(since: string, until: string): string {
+  const s = /^(\d{4})-(\d{2})-(\d{2})/.exec(since);
+  const u = /^(\d{4})-(\d{2})-(\d{2})/.exec(until);
+  if (!s || !u) return "";
+  const start = `${s[1]}. ${s[2]}. ${s[3]}`;
+  if (s[1] === u[1] && s[2] === u[2] && s[3] === u[3]) return start;
+  const end = s[1] === u[1] ? `${u[2]}. ${u[3]}` : `${u[1]}. ${u[2]}. ${u[3]}`;
+  return `${start} – ${end}`;
+}
