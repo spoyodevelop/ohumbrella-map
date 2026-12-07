@@ -134,9 +134,12 @@ export async function getSurpriseRain(): Promise<SurpriseRainResponse> {
       WHERE actual_rain = 1 AND predicted_pop <= ${SURPRISE_MAX_POP}
       ORDER BY target_time DESC, sigungu_code ASC
     `),
+    // MIN과 MAX를 한 SELECT에 두면 SQLite가 인덱스 끝만 보는 최적화를 못 쓰고
+    // 표 전체를 훑는다. 하위 쿼리로 나누면 기본키 인덱스에서 각각 한 행만 읽는다.
     db.execute(`
-      SELECT MIN(target_time) as since, MAX(target_time) as until
-      FROM forecast_verifications
+      SELECT
+        (SELECT MIN(target_time) FROM forecast_verifications) as since,
+        (SELECT MAX(target_time) FROM forecast_verifications) as until
     `),
   ]);
 
