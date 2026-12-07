@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router";
 import type { MapRegion } from "./types";
 import { MapHeader } from "./components/map/MapHeader";
 import { MapLayerSwitch } from "./components/map/MapLayerSwitch";
@@ -60,6 +61,19 @@ export function KoreaMap() {
       : undefined;
   return (
     <main className="rain-page">
+      <Link
+        className="winter-banner"
+        to="/winter-rain"
+        data-track="winter_rain_banner"
+      >
+        <span className="winter-banner-tag">겨울 장마</span>
+        <span>
+          이번 12월 초, 단 며칠 만에 올가을 강수량의 절반을 넘긴 동네가 많아요.
+        </span>
+        <span className="winter-banner-cta" aria-hidden="true">
+          지도에서 확인하기 →
+        </span>
+      </Link>
       <MapHeader
         story={featuredStory}
         data={surpriseRain.data}

@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { SurpriseRainResponse } from "../../api/surpriseRain";
 import { SurpriseRainLegend, SurpriseRainPanel } from "./SurpriseRainPanel";
 
-export type MapLayerKind = "pop" | "surprise";
+export type MapLayerKind = "rainfall" | "pop" | "surprise";
 
 interface MapOverlayProps {
   selectedRegion: MapRegion | undefined;
