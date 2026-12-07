@@ -31,3 +31,5 @@ dist-ssr
 data/
 *.sqlite*
 *.db
+.vercel
+.env*
