@@ -7,10 +7,20 @@ export function NeighborhoodFinder({
   onSelect,
   onLocate,
   isLocating,
+  title = "내 동네는 어땠을까?",
+  intro = "동네 이름으로 그곳의 기록을 찾아보세요.",
+  placeholder = "예: 마포구, 해운대구",
+  locateLabel = "내 위치로 찾기",
+  emptyMessage = "일치하는 동네가 없어요.",
 }: {
   onSelect: (code: string) => void;
   onLocate: () => void;
   isLocating: boolean;
+  title?: string;
+  intro?: string;
+  placeholder?: string;
+  locateLabel?: string;
+  emptyMessage?: string;
 }) {
   const [regions, setRegions] = useState<CommutePlace[]>([]);
   const [searchError, setSearchError] = useState(false);
@@ -42,15 +52,15 @@ export function NeighborhoodFinder({
   }
 
   return (
-    <aside className="neighborhood-finder" aria-label="내 동네 기록 찾기">
-      <h3>내 동네는 어땠을까?</h3>
-      <p className="finder-intro">동네 이름으로 그곳의 기록을 찾아보세요.</p>
+    <aside className="neighborhood-finder" aria-label={title}>
+      <h3>{title}</h3>
+      <p className="finder-intro">{intro}</p>
       <input
         className="finder-input"
         type="search"
         autoComplete="off"
         aria-label="동네 검색"
-        placeholder="예: 마포구, 해운대구"
+        placeholder={placeholder}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
@@ -94,7 +104,7 @@ export function NeighborhoodFinder({
                 ? "검색을 불러오지 못했어요. 지도에서 동네를 눌러 보세요."
                 : !regions.length
                   ? "동네 목록을 불러오는 중…"
-                  : "일치하는 동네가 없어요."}
+                  : emptyMessage}
             </li>
           )}
         </ul>
@@ -123,7 +133,7 @@ export function NeighborhoodFinder({
           <path d="M12 2v3m0 14v3M2 12h3m14 0h3" />
           <circle cx="12" cy="12" r="7" />
         </LocateIcon>
-        {isLocating ? "위치 찾는 중…" : "내 위치로 찾기"}
+        {isLocating ? "위치 찾는 중…" : locateLabel}
       </button>
     </aside>
   );

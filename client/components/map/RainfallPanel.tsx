@@ -4,7 +4,7 @@ import type {
   RainfallPeriodKey,
   RainfallTotalResponse,
 } from "../../api/rainfallTotal";
-import { daysBetween, formatHour, formatPeriod } from "../../lib/formatTime";
+import { daysBetween, formatHour, koreanDays } from "../../lib/formatTime";
 import {
   countRegionsAtRatio,
   formatMm,
@@ -19,13 +19,52 @@ import {
 } from "../../lib/rainfallTotal";
 import type { MapRegion } from "../../types";
 
-const VIEWS: { value: RainfallView; label: string }[] = [
-  { value: "ratio", label: "올가을 대비 비율" },
-  { value: "winter", label: "겨울 장마" },
-  { value: "autumn", label: "올가을 전체" },
-];
-
 const THRESHOLD_PRESETS = [0, 50, 70, 100];
+
+export function RainfallViewSwitch({
+  view,
+  onChange,
+  winterDays,
+  autumnDays,
+}: {
+  view: RainfallView;
+  onChange: (view: RainfallView) => void;
+  winterDays: number | null;
+  autumnDays: number | null;
+}) {
+  const views: { value: RainfallView; label: string }[] = [
+    { value: "ratio", label: "가을 대비 비율" },
+    {
+      value: "winter",
+      label: winterDays ? `겨울 장마 (${winterDays}일)` : "겨울 장마",
+    },
+    {
+      value: "autumn",
+      label: autumnDays ? `올가을 (${autumnDays}일)` : "올가을",
+    },
+  ];
+  return (
+    <div
+      className="rainfall-view-switch"
+      role="radiogroup"
+      aria-label="강수량 지도 보기 기준"
+    >
+      {views.map(({ value, label }) => (
+        <button
+          key={value}
+          type="button"
+          role="radio"
+          aria-checked={view === value}
+          data-track="rainfall_view"
+          data-track-to={value}
+          onClick={() => onChange(value)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function RainfallThresholdControl({
   value,
@@ -45,31 +84,28 @@ export function RainfallThresholdControl({
   autumnDays: number | null;
 }) {
   const scopeLabel = scopeName ?? "전국";
-  const winterTerm = winterDays
-    ? `겨울 단 ${winterDays}일 만에`
-    : "겨울 단 며칠 만에";
-  const autumnLabel = autumnDays ? `올가을(${autumnDays}일)` : "올가을";
+  const winterSpan = winterDays ? koreanDays(winterDays) : "며칠";
   return (
     <div className="rainfall-threshold">
       <div className="rainfall-threshold-head">
         <label htmlFor="rainfall-ratio-slider">
           {value > 0 ? (
             <>
-              가을 내내 온 강수량의 <strong>{value}%</strong>를 {winterTerm}{" "}
-              넘긴 동네
+              기준선: 가을비의 <strong>{value}% 이상</strong>이 {winterSpan}{" "}
+              만에 내린 동네
             </>
           ) : (
             <>
-              전체 동네 보기 · {autumnLabel} 대비 겨울 장마
-              {winterDays ? `(${winterDays}일)` : ""} 비율
+              전체 동네 보기 · 가을{autumnDays ? `(${autumnDays}일)` : ""} 대비
+              겨울{winterDays ? `(${winterDays}일)` : ""} 강수 비율
             </>
           )}
         </label>
         <span className="rainfall-threshold-count">
           {total > 0
             ? value > 0
-              ? `${scopeLabel} ${matched}/${total}`
-              : `${scopeLabel} 전체 ${total}개 시군구`
+              ? `${scopeLabel} ${matched}/${total}곳`
+              : `${scopeLabel} ${total}곳`
             : "불러오는 중…"}
         </span>
       </div>
@@ -103,36 +139,6 @@ export function RainfallThresholdControl({
           ))}
         </div>
       </div>
-    </div>
-  );
-}
-
-export function RainfallViewSwitch({
-  view,
-  onChange,
-}: {
-  view: RainfallView;
-  onChange: (view: RainfallView) => void;
-}) {
-  return (
-    <div
-      className="rainfall-view-switch"
-      role="radiogroup"
-      aria-label="강수량 지도 보기 기준"
-    >
-      {VIEWS.map(({ value, label }) => (
-        <button
-          key={value}
-          type="button"
-          role="radio"
-          aria-checked={view === value}
-          data-track="rainfall_view"
-          data-track-to={value}
-          onClick={() => onChange(value)}
-        >
-          {label}
-        </button>
-      ))}
     </div>
   );
 }
@@ -190,29 +196,21 @@ export function RainfallPanel({
     ratio != null && ratio > 100 ? (100 / gaugeMax) * 100 : null;
 
   async function copySummary() {
-    const periodText = winterPeriod.until
-      ? formatPeriod(winterPeriod.since, winterPeriod.until)
-      : "12월 5일 이후";
-    const ratioText =
-      ratio != null
-        ? `올가을 전체(${formatMm(autumnMm)})의 ${formatPercent(ratio)}`
-        : "";
-    const winterStats = region
-      ? region.totals.winter
-      : sidoPeriodStats(data!, code, "winter");
-    const snowText = `눈 ${winterStats.snowHours}시간`;
-    const parts = [
-      `[${fullName} 겨울 장마]`,
-      `${periodText} 누적 ${formatMm(winterMm)}`,
-      ratioText && `(${ratioText}, ${snowText})`,
+    const winterSpan = winterDays ? koreanDays(winterDays) : "며칠";
+    const autumnSpan = autumnDays ? `올가을(${autumnDays}일)` : "올가을";
+    const ratioPart = ratio != null ? `(${formatPercent(ratio)})` : "";
+    const text = [
+      `[12월의 겨울 장마] ${fullName} 기록`,
+      `${autumnSpan} 동안 ${formatMm(autumnMm)} 내린 비가, 이번 겨울엔 단 ${winterSpan} 만에 ${formatMm(winterMm)}${ratioPart} 쏟아졌어요.`,
+      "우리 동네에는 얼마나 내렸는지 확인해 보세요",
       window.location.href,
-    ].filter(Boolean);
+    ].join("\n");
     try {
-      await navigator.clipboard.writeText(parts.join(" "));
+      await navigator.clipboard.writeText(text);
       setCopiedCode(code);
       window.setTimeout(() => {
         setCopiedCode((prev) => (prev === code ? null : prev));
-      }, 2000);
+      }, 2400);
     } catch {
       setCopiedCode(null);
     }
@@ -317,14 +315,16 @@ export function RainfallPanel({
           data-track="winter_rain_copy"
           onClick={() => void copySummary()}
         >
-          {copied ? "기록을 복사했어요" : "이 동네 기록 복사"}
+          {copied
+            ? "복사 완료! 대화창에 붙여넣어 보세요"
+            : "이 동네 기록 공유하기"}
         </button>
         <Link
           className="rainfall-commute-link"
           to="/commute"
           data-track="winter_rain_commute"
         >
-          출퇴근길 강수확률 보기 <span aria-hidden="true">→</span>
+          오늘 출퇴근길에도 우산 필요할까? <span aria-hidden="true">→</span>
         </Link>
       </div>
     </div>
@@ -363,21 +363,43 @@ export function RainfallRanking({
     data?.periods.autumn.until != null
       ? daysBetween(data.periods.autumn.since, data.periods.autumn.until)
       : null;
-  const winterTerm = winterDays
-    ? `겨울 단 ${winterDays}일 만에`
-    : "겨울 단 며칠 만에";
-  const autumnLabel = autumnDays ? `올가을(${autumnDays}일)` : "올가을";
+  const winterSpan = winterDays ? koreanDays(winterDays) : "며칠";
+
+  const heading =
+    view === "ratio"
+      ? activeMin >= 100
+        ? `${winterSpan} 만에 올가을 비를 추월한 동네`
+        : activeMin > 0
+          ? `${winterSpan} 만에 가을비의 ${activeMin}%를 넘긴 동네`
+          : "가을보다 겨울비가 유독 거셌던 동네"
+      : view === "winter"
+        ? `${winterSpan} 동안 비가 가장 많이 쏟아진 동네`
+        : "올가을 비가 가장 많이 내린 동네";
+
+  let intro: string;
+  if (view === "ratio") {
+    if (activeMin >= 100 && ratioCounts) {
+      intro =
+        ratioCounts.matched > ranking.length
+          ? `가을 전체 강수량을 뛰어넘은 ${ratioCounts.matched}곳 중 상위 ${ranking.length}곳이에요. 동네를 누르면 지도가 이동해요.`
+          : `가을 전체 강수량을 뛰어넘은 ${ratioCounts.matched}곳 전부예요. 동네를 누르면 지도가 이동해요.`;
+    } else if (activeMin > 0 && ratioCounts) {
+      intro =
+        ratioCounts.matched > ranking.length
+          ? `해당하는 ${ratioCounts.matched}곳 중 비율이 가장 높은 ${ranking.length}곳이에요. 동네를 누르면 지도가 이동해요.`
+          : `해당하는 ${ratioCounts.matched}곳 전부예요. 동네를 누르면 지도가 이동해요.`;
+    } else {
+      intro = `가을${autumnDays ? `(${autumnDays}일)` : ""} 대비 겨울${winterDays ? `(${winterDays}일)` : ""} 강수량 비율이 높은 10곳이에요. 동네를 누르면 지도가 이동해요.`;
+    }
+  } else if (view === "winter") {
+    intro = `12월 5일부터 ${winterSpan}간 누적 강수량이 가장 많은 10곳이에요.`;
+  } else {
+    intro = "9월 13일부터 11월 30일까지 누적 강수량이 가장 많은 10곳이에요.";
+  }
+
   return (
     <aside className="rain-stories" aria-label="강수량 순위">
-      <h3>
-        {view === "ratio"
-          ? activeMin > 0
-            ? `가을 내내 온 강수량의 ${activeMin}%를 ${winterTerm} 넘긴 동네`
-            : "올가을 대비 비율이 높은 동네"
-          : view === "winter"
-            ? "겨울 장마에 비가 가장 많이 온 동네"
-            : "올가을에 비가 가장 많이 온 동네"}
-      </h3>
+      <h3>{heading}</h3>
       {data && ratioCounts && ratioCounts.total > 0 && (
         <p
           className="rainfall-ranking-count"
@@ -387,16 +409,7 @@ export function RainfallRanking({
           <span>/{ratioCounts.total}</span>
         </p>
       )}
-      <p className="stories-intro">
-        {view === "ratio"
-          ? activeMin > 0
-            ? ratioCounts && ratioCounts.matched > ranking.length
-              ? `그중 비율이 높은 상위 ${ranking.length}곳이에요.`
-              : `해당하는 동네 전부예요.`
-            : `${autumnLabel} 강수량과 비교해 겨울 장마 비율이 높은 순서예요.`
-          : "그 기간에 관측된 1시간 강수량을 모두 더한 순서예요."}{" "}
-        동네를 누르면 지도로 이동해요.
-      </p>
+      <p className="stories-intro">{intro}</p>
       {data && ranking.length ? (
         <ol className="rainfall-ranking">
           {ranking.map((code, index) => {
