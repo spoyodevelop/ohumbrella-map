@@ -38,6 +38,9 @@ const requiredObjects = [
   "trg_verifications_insert",
   "trg_verifications_update",
   "trg_verifications_delete",
+  "rainfall_daily_totals",
+  "rainfall_daily_summary",
+  "rainfall_period_totals",
 ];
 
 export async function assertDbReady(): Promise<void> {

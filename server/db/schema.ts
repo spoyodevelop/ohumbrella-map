@@ -4,6 +4,10 @@ import {
   createAccuracySchema,
 } from "../verification/accuracy.ts";
 import { createCurrentWeatherTable } from "./currentWeatherTable.ts";
+import {
+  createRainfallTables,
+  rebuildWinterRainfall,
+} from "../weather/rainfallStore.ts";
 
 let migrationPromise: Promise<void> | null = null;
 
@@ -98,6 +102,10 @@ export async function migrateDb() {
     // 이미 검증한 관측은 기본키와 INSERT OR IGNORE로 중복 계산하지 않는다.
     const inserted = await backfillAccuracyVerifications(db);
     console.log(`[DB 스키마] 한 관측당 한 예보 검증 결과 ${inserted}건 보충`);
+
+    await createRainfallTables(db);
+    const rebuiltDays = await rebuildWinterRainfall(db);
+    console.log(`[DB 스키마] 겨울 장마 누적 ${rebuiltDays}일치 다시 계산`);
 
     console.log(`✅ [DB 스키마] 모든 테이블, 인덱스, 뷰 준비 완료!`);
   })().catch((err) => {

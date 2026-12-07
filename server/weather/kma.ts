@@ -1,5 +1,5 @@
 import { loadServerEnv, requireKmaServiceKey } from "../env.ts";
-import { reportServerWarning } from "../monitoring.ts";
+import { reportServerError, reportServerWarning } from "../monitoring.ts";
 import { distinctGrids, sigunguMap, type DistinctGrid } from "./gridMap.ts";
 import {
   calculateLeadHours,
@@ -29,6 +29,9 @@ import {
   syncAccuracyForObservationTime,
   syncAccuracyForForecastBaseTime,
 } from "../verification/sync.ts";
+
+import { db } from "../db.ts";
+import { refreshWinterRainfall } from "./rainfallStore.ts";
 
 loadServerEnv();
 
@@ -207,6 +210,13 @@ export async function syncObservations(
   if (observationsToInsert.length > 0) {
     await upsertObservationsBatch(observationsToInsert);
     await upsertObservationReadModelBatch(hourlyToInsert);
+    // 겨울 장마 누적은 이 관측 시각이 속한 날짜만 다시 더한다.
+    // 실패해도 관측은 저장됐으니 회차를 실패로 돌리지 않고, 다음 수집 때 다시 계산된다.
+    try {
+      await refreshWinterRainfall(db, [obsTimeStr]);
+    } catch (err) {
+      reportServerError(err, "worker.observation.rainfall");
+    }
     // 이 관측 시각에 매칭되는 예보들로 정확도 집계 누적
     await syncAccuracyForObservationTime(obsTimeStr);
   }
