@@ -49,6 +49,7 @@
   "devDependencies": {
     "@babel/core": "^7.29.0",
     "@rolldown/plugin-babel": "^0.2.4",
+    "@sentry/bundler-plugins": "^11.23.0",
     "@types/babel__core": "^7",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
