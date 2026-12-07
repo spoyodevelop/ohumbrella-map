@@ -20,11 +20,13 @@
 }
 
 /* 아니 땐 비 레이어는 밝은 단계가 이미 흰색에 가까워 밝기 대신 기록 색 테두리로 선택을 표시한다. */
-[data-layer="surprise"] .region:hover {
+[data-layer="surprise"] .region:hover,
+[data-layer="rainfall"] .region:hover {
   filter: brightness(1.1);
 }
 
-[data-layer="surprise"] .region.is-selected {
+[data-layer="surprise"] .region.is-selected,
+[data-layer="rainfall"] .region.is-selected {
   stroke: var(--record);
   filter: none;
 }

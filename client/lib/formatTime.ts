@@ -29,3 +29,18 @@ export function formatPeriod(since: string, until: string): string {
   const showYear = since.slice(0, 4) !== until.slice(0, 4);
   return `${formatDay(since, showYear)}~${formatDay(until, showYear)}`;
 }
+
+// since부터 until까지 양 끝을 포함한 시간 수. 둘 다 한국 시간이라 UTC로 읽어도 차이는 같다.
+export function hoursBetween(since: string, until: string): number {
+  const toMs = (time: string) => Date.parse(`${time.replace(" ", "T")}:00Z`);
+  return Math.round((toMs(until) - toMs(since)) / (60 * 60 * 1000)) + 1;
+}
+
+// since부터 until까지 양 끝 날짜를 포함한 일수.
+export function daysBetween(since: string, until: string): number {
+  const toDayMs = (time: string) =>
+    Date.parse(`${time.slice(0, 10)}T00:00:00Z`);
+  return (
+    Math.round((toDayMs(until) - toDayMs(since)) / (24 * 60 * 60 * 1000)) + 1
+  );
+}

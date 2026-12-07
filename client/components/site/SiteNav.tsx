@@ -7,6 +7,7 @@ export function SiteNav() {
       <NavLink to="/" end>
         20% 예보에 내린 비
       </NavLink>
+      <NavLink to="/winter-rain">겨울 장마</NavLink>
       <NavLink to="/commute">출퇴근길 우산</NavLink>
       <NavLink to="/about">이야기</NavLink>
     </Nav>
@@ -22,6 +23,8 @@ const Nav = styled.nav`
   box-sizing: border-box;
 
   a {
+    flex-shrink: 0;
+    white-space: nowrap;
     padding: 6px 10px;
     border-radius: 6px;
     color: #526052;
@@ -45,5 +48,7 @@ const Nav = styled.nav`
 
   @media (max-width: 640px) {
     padding: 12px 16px 0;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 `;

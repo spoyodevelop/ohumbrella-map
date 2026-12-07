@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 import {
   getLatestWeather,
+  getRainfallTotal,
   getSidoStats,
   getSurpriseRain,
 } from "./weather/read.ts";
@@ -108,6 +109,21 @@ app.get("/api/weather/surprise-rain", async (_req, res) => {
     res.json(data);
   } catch (err) {
     reportServerError(err, "api.weather.surprise-rain");
+    res.status(500).json(INTERNAL_ERROR);
+  }
+});
+
+// 관측이 매시간 한 번 더해진다. 아니 땐 비와 같은 CDN 캐시를 쓴다.
+app.get("/api/weather/rainfall-total", async (_req, res) => {
+  try {
+    const data = await getRainfallTotal();
+    res.set(
+      "Cache-Control",
+      "public, max-age=300, s-maxage=600, stale-while-revalidate=3000",
+    );
+    res.json(data);
+  } catch (err) {
+    reportServerError(err, "api.weather.rainfall-total");
     res.status(500).json(INTERNAL_ERROR);
   }
 });

@@ -78,3 +78,49 @@ export interface SurpriseRainResponse {
   regions: Record<string, SurpriseRainRegion>;
   sidos: Record<string, SurpriseRainSido>;
 }
+
+export type RainfallPeriodKey = "autumn" | "winter";
+
+export interface RainfallPeriodTotal {
+  totalMm: number;
+  wetHours: number;
+  snowHours: number;
+  rainAvgTmp: number | null;
+  rainMaxTmp: number | null;
+  peakMm: number;
+  peakTime: string | null;
+}
+
+export interface RainfallDailyAvg {
+  date: string;
+  avgMm: number;
+  max1hMm: number;
+}
+
+export interface RainfallTotalRegion {
+  sidoCode: string;
+  name: string;
+  totals: Record<RainfallPeriodKey, RainfallPeriodTotal>;
+}
+
+// 시도 값은 소속 시군구 평균. 가장 많이 온 시군구도 기간마다 기억한다.
+export interface RainfallTotalSido {
+  regionCount: number;
+  avgMm: Record<RainfallPeriodKey, number>;
+  maxMm: Record<RainfallPeriodKey, number>;
+  maxCode: Record<RainfallPeriodKey, string>;
+}
+
+export interface RainfallPeriod {
+  label: string;
+  since: string;
+  // 이 기간에 마지막으로 더한 관측 시각
+  until: string | null;
+}
+
+export interface RainfallTotalResponse {
+  periods: Record<RainfallPeriodKey, RainfallPeriod>;
+  daily: RainfallDailyAvg[];
+  regions: Record<string, RainfallTotalRegion>;
+  sidos: Record<string, RainfallTotalSido>;
+}
