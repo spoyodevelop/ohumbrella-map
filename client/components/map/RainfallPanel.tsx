@@ -300,7 +300,7 @@ export function RainfallPanel({
             <span>0%</span>
             <span>
               {ratio > 100
-                ? `100% 기준 · 현재 ${formatPercent(ratio)}`
+                ? `100% 기준 · 겨울 장마 ${formatPercent(ratio)}`
                 : "100%"}
             </span>
           </div>

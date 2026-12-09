@@ -167,3 +167,85 @@ test("겨울 장마 이전 시각만 수집하면 누적을 건드리지 않는�
     client.close();
   }
 });
+
+const OPEN: { since: string; until: string | null } = {
+  since: WINTER_RAIN_SINCE,
+  until: null,
+};
+const CLOSED_AT_MIDNIGHT = {
+  since: WINTER_RAIN_SINCE,
+  until: "2026-12-10 00:00",
+};
+
+const aroundCutoff: Hour[] = [
+  ["2026-12-09 22:00", "11010", 4, 1, 3],
+  ["2026-12-09 23:00", "11010", 2, 1, 2],
+  // 마감 뒤 눈
+  ["2026-12-10 00:00", "11010", 5, 3, -1],
+  ["2026-12-10 07:00", "11010", 3, 3, -2],
+];
+
+test("자정으로 마감하면 그날부터의 관측은 누적과 날짜별 요약에서 빠진다", async () => {
+  const client = await setup();
+  try {
+    await insertHours(client, aroundCutoff);
+    // 마감 전 코드가 이미 12월 10일 집계를 써 둔 상황
+    await refreshWinterRainfall(
+      client,
+      aroundCutoff.map(([time]) => time),
+      OPEN,
+    );
+    await rebuildWinterRainfall(client, CLOSED_AT_MIDNIGHT);
+
+    const [row] = await readWinterRainfallRows(client);
+    assert.equal(row.totalMm, 6);
+    assert.equal(row.snowHours, 0);
+    assert.equal(row.lastTime, "2026-12-09 23:00");
+    assert.deepEqual(
+      (await readWinterDailyAvg(client, CLOSED_AT_MIDNIGHT)).map(
+        (day) => day.date,
+      ),
+      ["2026-12-09"],
+    );
+  } finally {
+    client.close();
+  }
+});
+
+test("마감 뒤 시각을 수집해도 누적을 다시 계산하지 않는다", async () => {
+  const client = await setup();
+  try {
+    await insertHours(client, aroundCutoff);
+    await rebuildWinterRainfall(client, CLOSED_AT_MIDNIGHT);
+    await insertHours(client, [["2026-12-10 08:00", "11010", 9, 3, -3]]);
+    await refreshWinterRainfall(
+      client,
+      ["2026-12-10 08:00"],
+      CLOSED_AT_MIDNIGHT,
+    );
+
+    const [row] = await readWinterRainfallRows(client);
+    assert.equal(row.totalMm, 6);
+  } finally {
+    client.close();
+  }
+});
+
+test("하루 중간으로 마감하면 그날 상한 전까지만 더한다", async () => {
+  const client = await setup();
+  try {
+    const range = { since: WINTER_RAIN_SINCE, until: "2026-12-10 06:00" };
+    await insertHours(client, aroundCutoff);
+    await rebuildWinterRainfall(client, range);
+
+    const [row] = await readWinterRainfallRows(client);
+    assert.equal(row.totalMm, 11);
+    assert.equal(row.snowHours, 1);
+    assert.deepEqual(
+      (await readWinterDailyAvg(client, range)).map((day) => day.date),
+      ["2026-12-09", "2026-12-10"],
+    );
+  } finally {
+    client.close();
+  }
+});

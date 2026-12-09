@@ -116,6 +116,8 @@ export interface RainfallPeriod {
   since: string;
   // 이 기간에 마지막으로 더한 관측 시각
   until: string | null;
+  // 기록을 마감해 더는 늘지 않는 기간인지
+  closed: boolean;
 }
 
 export interface RainfallTotalResponse {
