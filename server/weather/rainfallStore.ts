@@ -58,9 +58,17 @@ export async function createRainfallTables(client: Client): Promise<void> {
   `);
 }
 
-// 날짜 상한도 이 값과 바로 비교한다. "2026-12-20"은 "2026-12-20 06:00"보다 작으므로
-// 상한 시각이 걸친 날은 남고, 자정 상한이면 그날 관측이 없어 행도 생기지 않는다.
-const WINTER_UPPER_BOUND = WINTER_RAIN_UNTIL ?? "9999";
+// 겨울 장마 기간. until은 포함하지 않는 시각 상한이고 null이면 끝이 없다.
+// 테스트는 다른 기간을 넘겨 마감 동작을 확인한다.
+export interface WinterRange {
+  since: string;
+  until: string | null;
+}
+
+const WINTER_RANGE: WinterRange = {
+  since: WINTER_RAIN_SINCE,
+  until: WINTER_RAIN_UNTIL,
+};
 
 function nextDate(date: string): string {
   const next = new Date(`${date}T00:00:00Z`);
@@ -68,16 +76,38 @@ function nextDate(date: string): string {
   return next.toISOString().slice(0, 10);
 }
 
-function isWinterTime(time: string): boolean {
-  return time >= WINTER_RAIN_SINCE && time < WINTER_UPPER_BOUND;
+// 시각 열("YYYY-MM-DD HH:MM")과 날짜 열("YYYY-MM-DD")에 쓸 상한.
+// 날짜 문자열은 그날 자정 시각 문자열보다 작아서("2026-12-10" < "2026-12-10 00:00")
+// 시각 상한을 날짜 열에 그대로 쓰면 자정 상한인 날이 남는다. 그래서 날짜 상한은 따로 둔다:
+// 자정 상한이면 그날을 빼고, 하루 중간 상한이면 걸친 날까지 넣는다.
+function winterBounds(range: WinterRange) {
+  const timeUntil = range.until ?? "9999";
+  const dateUntil =
+    range.until == null
+      ? "9999"
+      : range.until.endsWith(" 00:00")
+        ? range.until.slice(0, 10)
+        : nextDate(range.until.slice(0, 10));
+  return {
+    since: range.since,
+    timeUntil,
+    dateSince: range.since.slice(0, 10),
+    dateUntil,
+  };
+}
+
+type WinterBounds = ReturnType<typeof winterBounds>;
+
+function isWinterTime(time: string, bounds: WinterBounds): boolean {
+  return time >= bounds.since && time < bounds.timeUntil;
 }
 
 // 하루치 시군구 집계와 전국 요약을 다시 계산한다. 같은 시각을 다시 수집해도 결과는 같다.
-function dailyStatements(date: string) {
+function dailyStatements(date: string, bounds: WinterBounds) {
   const dayStart = `${date} 00:00`;
   const dayEnd = `${nextDate(date)} 00:00`;
-  const since = dayStart > WINTER_RAIN_SINCE ? dayStart : WINTER_RAIN_SINCE;
-  const until = dayEnd < WINTER_UPPER_BOUND ? dayEnd : WINTER_UPPER_BOUND;
+  const since = dayStart > bounds.since ? dayStart : bounds.since;
+  const until = dayEnd < bounds.timeUntil ? dayEnd : bounds.timeUntil;
   return [
     {
       sql: `
@@ -150,7 +180,8 @@ function dailyStatements(date: string) {
 
 // 날짜별 집계를 더해 겨울 장마 누적을 시군구마다 한 행으로 다시 쓴다.
 // 가장 많이 온 한 시간은 강수량이 같으면 이른 시각을 고른다.
-const periodStatement = {
+// 마감 뒤 날짜의 집계가 남아 있어도 날짜 상한으로 걸러 더하지 않는다.
+const periodStatement = (bounds: WinterBounds) => ({
   sql: `
     INSERT INTO rainfall_period_totals (
       period, sigungu_code, sido_code, name, total_mm, wet_hours, snow_hours,
@@ -195,46 +226,60 @@ const periodStatement = {
       first_time = excluded.first_time,
       last_time = excluded.last_time
   `,
-  args: [WINTER_RAIN_SINCE.slice(0, 10), WINTER_UPPER_BOUND],
-};
+  args: [bounds.dateSince, bounds.dateUntil],
+});
 
 // 수집한 관측 시각이 속한 날짜만 다시 계산하고 겨울 누적을 갱신한다.
 // 한 번에 읽는 행은 하루치 시간별 관측과 기간 동안의 날짜별 집계뿐이다.
 export async function refreshWinterRainfall(
   client: Client,
   times: readonly string[],
+  range: WinterRange = WINTER_RANGE,
 ): Promise<void> {
+  const bounds = winterBounds(range);
   const dates = [
-    ...new Set(times.filter(isWinterTime).map((time) => time.slice(0, 10))),
+    ...new Set(
+      times
+        .filter((time) => isWinterTime(time, bounds))
+        .map((time) => time.slice(0, 10)),
+    ),
   ];
   if (dates.length === 0) return;
   await client.batch(
-    [...dates.flatMap(dailyStatements), periodStatement],
+    [
+      ...dates.flatMap((date) => dailyStatements(date, bounds)),
+      periodStatement(bounds),
+    ],
     "write",
   );
 }
 
-// 겨울 장마 시작일부터 지금까지 모든 날짜를 다시 계산한다. 마이그레이션에서만 쓴다.
-export async function rebuildWinterRainfall(client: Client): Promise<number> {
+// 겨울 장마 시작일부터 마지막 관측(마감했다면 마감 전)까지 모든 날짜를 다시 계산한다.
+// 마이그레이션에서만 쓴다. 마감 뒤에 쌓인 누적도 이 계산으로 바로잡힌다.
+export async function rebuildWinterRainfall(
+  client: Client,
+  range: WinterRange = WINTER_RANGE,
+): Promise<number> {
+  const bounds = winterBounds(range);
   const result = await client.execute({
     sql: `
       SELECT MAX(time) AS last FROM hourly_weather
       WHERE time >= ? AND time < ?
     `,
-    args: [WINTER_RAIN_SINCE, WINTER_UPPER_BOUND],
+    args: [bounds.since, bounds.timeUntil],
   });
   const last = result.rows[0]?.last as string | null | undefined;
   if (!last) return 0;
 
   const times: string[] = [];
   for (
-    let date = WINTER_RAIN_SINCE.slice(0, 10);
+    let date = bounds.dateSince;
     date <= last.slice(0, 10);
     date = nextDate(date)
   ) {
     times.push(`${date} 00:00`);
   }
-  await refreshWinterRainfall(client, times);
+  await refreshWinterRainfall(client, times, range);
   return times.length;
 }
 
@@ -264,7 +309,9 @@ export async function readWinterRainfallRows(
 
 export async function readWinterDailyAvg(
   client: Client,
+  range: WinterRange = WINTER_RANGE,
 ): Promise<RainfallDailyAvg[]> {
+  const bounds = winterBounds(range);
   const res = await client.execute({
     sql: `
       SELECT date, avg_mm as avgMm, max1h_mm as max1hMm
@@ -272,7 +319,7 @@ export async function readWinterDailyAvg(
       WHERE date >= ? AND date < ?
       ORDER BY date ASC
     `,
-    args: [WINTER_RAIN_SINCE.slice(0, 10), WINTER_UPPER_BOUND],
+    args: [bounds.dateSince, bounds.dateUntil],
   });
   return res.rows as unknown as RainfallDailyAvg[];
 }

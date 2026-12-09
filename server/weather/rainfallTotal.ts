@@ -10,10 +10,11 @@ export const RAINFALL_PERIOD_KEYS = [
   "winter",
 ] as const satisfies readonly RainfallPeriodKey[];
 
-// 겨울 장마: 12월 5일부터 관측된 강수를 더한다.
-// 특집을 마감할 때 WINTER_RAIN_UNTIL(미포함 상한)을 고정하면 기록이 멈춘다.
+// 겨울 장마: 12월 5일부터 12월 9일까지 관측된 강수를 더한다.
+// 12월 10일부터 눈이 예보되어 그 전날 자정으로 기록을 마감했다.
+// WINTER_RAIN_UNTIL은 포함하지 않는 상한이고, null이면 지금까지 더한다.
 export const WINTER_RAIN_SINCE = "2026-12-05 00:00";
-export const WINTER_RAIN_UNTIL: string | null = null;
+export const WINTER_RAIN_UNTIL: string | null = "2026-12-10 00:00";
 
 // 올가을 전체: V2 수집 시작(9월 13일)부터 11월 말까지. until은 포함하지 않는다.
 export const AUTUMN_RANGE = {
@@ -66,8 +67,12 @@ export function assembleRainfallTotalResponse(
 ): RainfallTotalResponse {
   const response: RainfallTotalResponse = {
     periods: {
-      autumn: { label: RAINFALL_LABELS.autumn, ...ranges.autumn },
-      winter: { label: RAINFALL_LABELS.winter, ...ranges.winter },
+      autumn: { label: RAINFALL_LABELS.autumn, ...ranges.autumn, closed: true },
+      winter: {
+        label: RAINFALL_LABELS.winter,
+        ...ranges.winter,
+        closed: WINTER_RAIN_UNTIL !== null,
+      },
     },
     daily: daily.map((day) => ({
       date: day.date,

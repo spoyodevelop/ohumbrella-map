@@ -160,7 +160,7 @@ export function WinterRainPage() {
             겨울 <span>장마?</span>
           </h1>
           <p className="hero-description">
-            패딩 위에 우산을 펼친 12월의 {winterSpan}이 이어졌어요.
+            패딩 위에 우산을 펼친 12월의 {winterSpan}간 이어졌어요.
             {data && autumnDays && winterDays ? (
               <>
                 <br />
@@ -269,7 +269,7 @@ export function WinterRainPage() {
         </p>
         <p className="record-period">
           {winter?.until
-            ? `관측 기간: ${formatHour(winter.since)}~${formatHour(winter.until)} · 기상청 초단기실황`
+            ? `관측 기간: ${formatHour(winter.since)}~${formatHour(winter.until)}${winter.closed ? " · 12월 10일부터 눈 소식이 있어 기록을 마감했어요" : ""} · 기상청 초단기실황`
             : rainfall.errorMessage
               ? "기록 기간을 불러오지 못했어요."
               : data
@@ -454,15 +454,10 @@ export function WinterRainPage() {
                     )}
                   </>
                 )}{" "}
-                {summary.totalSnowHours === 0 ? (
+                {summary.totalSnowHours === 0 && (
                   <>
                     이례적으로 포근했던 공기 탓에 전국 {summary.total}곳
                     어디에서도 눈은 단 한 시간조차 관측되지 않았어요.
-                  </>
-                ) : (
-                  <>
-                    눈이나 진눈깨비가 관측된 시간은 전국을 합쳐{" "}
-                    <b>{summary.totalSnowHours}시간</b>에 그쳤어요.
                   </>
                 )}
               </p>

@@ -75,6 +75,7 @@ test("누적 강수량 응답은 시군구마다 올가을 전체와 겨울 장�
   assert.deepEqual(response.periods.autumn, {
     label: "올가을 전체",
     ...ranges.autumn,
+    closed: true,
   });
   assert.equal(response.periods.winter.label, "겨울 장마");
   assert.deepEqual(response.daily, [
