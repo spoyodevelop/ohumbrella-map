@@ -3,6 +3,7 @@ import {
   backfillAccuracyVerifications,
   createAccuracySchema,
 } from "../verification/accuracy.ts";
+import { createKmaBudgetTable } from "../kmaBudget.ts";
 import { createCurrentWeatherTable } from "./currentWeatherTable.ts";
 import {
   createRainfallTables,
@@ -94,6 +95,7 @@ export async function migrateDb() {
   `);
 
     await createCurrentWeatherTable(db);
+    await createKmaBudgetTable(db);
 
     await db.execute("DROP VIEW IF EXISTS v_forecast_accuracy");
     await db.execute("DROP TABLE IF EXISTS forecast_accuracy_stats");

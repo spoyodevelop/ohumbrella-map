@@ -1,4 +1,5 @@
 import { requireKmaServiceKey } from "../env.ts";
+import { kmaBudget, type KmaBudget } from "../kmaBudget.ts";
 import type { ForecastSource } from "../../shared/commute.ts";
 
 interface ApiResponse {
@@ -62,6 +63,7 @@ async function fetchForecast(
   grid: { nx: number; ny: number },
   source: ForecastSource,
   now: Date,
+  budget: KmaBudget,
 ): Promise<ForecastResult> {
   const round = forecastRound(source, now);
   const issuedAt = stamp(round);
@@ -88,6 +90,7 @@ async function fetchForecast(
         nx: String(grid.nx),
         ny: String(grid.ny),
       }).toString();
+      await budget.take("commute");
       const response = await fetch(url);
       if (!response.ok) throw new Error("Forecast HTTP failure");
       const data = (await response.json()) as ApiResponse;
@@ -120,10 +123,11 @@ async function fetchForecast(
 export async function fetchGridForecast(
   grid: { nx: number; ny: number },
   now = new Date(),
+  budget: KmaBudget = kmaBudget,
 ) {
   const [village, ultra] = await Promise.all([
-    fetchForecast(grid, "village", now),
-    fetchForecast(grid, "ultra", now),
+    fetchForecast(grid, "village", now, budget),
+    fetchForecast(grid, "ultra", now, budget),
   ]);
   return { village, ultra };
 }

@@ -1,3 +1,10 @@
+import {
+  KmaBudgetError,
+  kmaBudget,
+  type KmaBucket,
+  type KmaBudget,
+} from "../kmaBudget.ts";
+
 interface KmaApiResponse<T> {
   response?: {
     header?: {
@@ -17,17 +24,21 @@ export type KmaFetchResult<T> =
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// 첫 요청은 bucket에서, 두 번째부터는 항상 재시도 예산에서 차감한다.
 export async function fetchKmaWithRetry<T>(
   url: string,
   maxTries = 3,
   initialDelay = 400,
+  bucket: KmaBucket = "retry",
   fetchImpl: typeof fetch = fetch,
+  budget: KmaBudget = kmaBudget,
 ): Promise<KmaFetchResult<T>> {
   let delay = initialDelay;
   let lastError: unknown;
 
   for (let tries = 1; tries <= maxTries; tries++) {
     try {
+      await budget.take(tries === 1 ? bucket : "retry");
       const response = await fetchImpl(url, {
         signal: AbortSignal.timeout(8000),
       });
@@ -53,6 +64,10 @@ export async function fetchKmaWithRetry<T>(
       }
       return { kind: "items", items };
     } catch (error) {
+      if (error instanceof KmaBudgetError) {
+        if (tries === 1) throw error;
+        break;
+      }
       lastError = error;
       if (tries < maxTries) {
         await sleep(delay);

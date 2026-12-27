@@ -11,6 +11,7 @@ import type {
 import { commuteGrids } from "./grids.ts";
 import { TRAVEL_HOURS } from "../../shared/commute.ts";
 import { fetchGridForecast, type ForecastResult } from "./kmaClient.ts";
+import { kmaBudget, type KmaBudget } from "../kmaBudget.ts";
 import { loadRecords, type LoadRecords } from "./records.ts";
 
 export function isCommuteSettings(value: unknown): value is CommuteSettings {
@@ -109,12 +110,13 @@ export async function getCommuteForecast(
   settings: CommuteSettings,
   now = new Date(),
   records: LoadRecords = loadRecords,
+  budget: KmaBudget = kmaBudget,
 ): Promise<CommuteResponse> {
   const places = [settings.home!, settings.work!];
   const codes = [...new Set(places.map((p) => p.code))];
   const [fetched, byCode] = await Promise.all([
     Promise.all(
-      places.map((p) => fetchGridForecast(commuteGrids[p.code], now)),
+      places.map((p) => fetchGridForecast(commuteGrids[p.code], now, budget)),
     ),
     // Records are context for the forecast, so a failed read only drops them.
     records(codes).catch(() => null),
