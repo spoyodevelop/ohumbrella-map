@@ -1,6 +1,9 @@
 // 기상청은 가끔 1~3분 동안 모든 요청에 응답하지 않는다.
 // 묶음 하나가 통째로 실패하면 그 구간으로 보고, 다음 묶음으로 넘어가지 않고
-// 잠시 쉰 뒤 같은 묶음을 다시 보낸다. 끝까지 실패한 격자는 회차 끝에 한 번 더 받는다.
+// 잠시 쉰 뒤 같은 묶음을 다시 보낸다. 쉴 횟수를 다 써도 실패하면 장애로 보고
+// 남은 격자는 요청하지 않고 끝낸다. 호출 예산이 떨어졌을 때는 쉬지 않고 바로 끝낸다. 일부만 실패한 격자는 회차 끝에 한 번 더 받는다.
+
+import { KmaBudgetError } from "../kmaBudget.ts";
 
 export interface GridCollectOptions<G> {
   chunkSize?: number;
@@ -17,6 +20,8 @@ export interface GridCollectResult<G, R> {
   results: { grid: G; value: R }[];
   failed: { grid: G; error: unknown }[];
   outagePauses: number;
+  // 묶음이 전부 실패해 중간에 멈췄는지. 이때 failed에는 요청하지 않은 격자도 들어 있다.
+  aborted: boolean;
 }
 
 const defaultSleep = (ms: number) =>
@@ -59,7 +64,10 @@ export async function collectGrids<G, R>(
       results.push(...ok);
       const wholeChunkFailed =
         pending.length > 0 && chunkFailed.length === pending.length;
-      if (wholeChunkFailed && outagePauses < maxOutagePauses) {
+      const noBudget = chunkFailed.every(
+        (f) => f.error instanceof KmaBudgetError,
+      );
+      if (wholeChunkFailed && !noBudget && outagePauses < maxOutagePauses) {
         outagePauses++;
         onOutage?.(outagePauses, maxOutagePauses, pending);
         await sleep(outagePauseMs);
@@ -67,6 +75,13 @@ export async function collectGrids<G, R>(
         continue;
       }
       failed.push(...chunkFailed);
+      if (wholeChunkFailed) {
+        const error = new Error("앞 묶음이 전부 실패해 요청하지 않음");
+        failed.push(
+          ...grids.slice(i + chunkSize).map((grid) => ({ grid, error })),
+        );
+        return { results, failed, outagePauses, aborted: true };
+      }
       break;
     }
     onChunkDone?.(Math.min(i + chunkSize, grids.length), grids.length, chunk);
@@ -88,5 +103,5 @@ export async function collectGrids<G, R>(
     }
   }
 
-  return { results, failed, outagePauses };
+  return { results, failed, outagePauses, aborted: false };
 }

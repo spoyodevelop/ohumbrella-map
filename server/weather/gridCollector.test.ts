@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { KmaBudgetError } from "../kmaBudget.ts";
 import { collectGrids } from "./gridCollector.ts";
 
 function recorder() {
@@ -77,11 +78,13 @@ test("일부만 실패한 묶음은 장애로 보지 않고 회차 끝에 한 �
   assert.deepEqual(sleeps, [1, 500, 1]);
 });
 
-test("장애 대기 한도를 넘기면 실패로 남기고 끝까지 진행한다", async () => {
+test("장애 대기 한도를 넘기면 남은 격자를 요청하지 않고 멈춘다", async () => {
   const { sleep } = recorder();
+  let calls = 0;
   const r = await collectGrids(
     [1, 2, 3, 4, 5, 6],
     async () => {
+      calls++;
       throw new Error("down");
     },
     { ...base, sleep },
@@ -89,4 +92,21 @@ test("장애 대기 한도를 넘기면 실패로 남기고 끝까지 진행한�
   assert.equal(r.results.length, 0);
   assert.equal(r.failed.length, 6);
   assert.equal(r.outagePauses, 2);
+  assert.equal(r.aborted, true);
+  assert.equal(calls, 9); // 첫 묶음 3개 × 3번
+});
+
+test("호출 예산이 없으면 쉬지 않고 바로 멈춘다", async () => {
+  const { sleep, sleeps } = recorder();
+  const r = await collectGrids(
+    [1, 2, 3, 4, 5, 6],
+    async () => {
+      throw new KmaBudgetError("상한");
+    },
+    { ...base, sleep },
+  );
+  assert.equal(r.failed.length, 6);
+  assert.equal(r.outagePauses, 0);
+  assert.equal(r.aborted, true);
+  assert.deepEqual(sleeps, []);
 });

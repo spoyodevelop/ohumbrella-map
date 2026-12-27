@@ -41,6 +41,7 @@ const requiredObjects = [
   "rainfall_daily_totals",
   "rainfall_daily_summary",
   "rainfall_period_totals",
+  "kma_call_budget",
 ];
 
 export async function assertDbReady(): Promise<void> {

@@ -9,8 +9,10 @@ import {
 } from "./weather/kmaTime.ts";
 import { createWorkerQueue } from "./workerQueue.ts";
 import { GridFailureError } from "./weather/gridFailures.ts";
+import { kmaOutage } from "./weather/kmaOutage.ts";
 import {
   checkCanaryNcstUpdated,
+  probeKma,
   syncObservations,
   syncForecasts,
 } from "./weather/kma.ts";
@@ -153,6 +155,20 @@ export function startWorker(
         if (pendingObservation && pendingObservation.key !== roundKey) {
           pendingObservation = null;
         }
+        const synced =
+          roundKey === lastSyncedObservationRound && !pendingObservation;
+        if (synced) return;
+        if (!(await kmaOutage.canCollect(probeKma))) {
+          if (lastCheck) {
+            await reportRoundFailure(
+              new Error(`기상청 장애로 실황 ${roundKey} 수집을 건너뜁니다.`),
+              "worker.observation",
+              process.env.HEALTHCHECK_NCST_URL,
+              true,
+            );
+          }
+          return;
+        }
         if (pendingObservation) {
           console.log(
             `[워커] 실황 ${roundKey} 실패 격자 ${pendingObservation.gridKeys.length}개 재수집`,
@@ -173,6 +189,8 @@ export function startWorker(
           );
         } catch (err) {
           // 카나리 1개 요청 실패는 2분 뒤 다음 확인에서 다시 본다.
+          // 회차 끝까지 실패하면 장애로 보고 확인 간격을 늘린다.
+          if (lastCheck) kmaOutage.trip();
           await reportRoundFailure(
             err,
             "worker.observation.canary",
@@ -204,6 +222,18 @@ export function startWorker(
     gridKeys?: string[],
     final = false,
   ): Promise<void> {
+    if (!(await kmaOutage.canCollect(probeKma))) {
+      pendingForecast = { key: round.key, gridKeys };
+      if (final) {
+        await reportRoundFailure(
+          new Error(`기상청 장애로 예보 ${round.key} 수집을 건너뜁니다.`),
+          "worker.forecast",
+          process.env.HEALTHCHECK_FCST_URL,
+          true,
+        );
+      }
+      return;
+    }
     try {
       const { failedGridKeys } = await syncForecasts(round, gridKeys);
       // 한도 안의 실패 격자도 다음 재시도 때 조용히 다시 받는다.

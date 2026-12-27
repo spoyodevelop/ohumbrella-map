@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fetchKmaWithRetry } from "./kmaClient.ts";
+import { KmaBudgetError, type KmaBucket } from "../kmaBudget.ts";
+import { fetchKmaWithRetry as fetchWithBudget } from "./kmaClient.ts";
+
+const free = { take: async () => {} };
+const fetchKmaWithRetry = (
+  url: string,
+  tries: number,
+  delay: number,
+  fetchImpl: typeof fetch,
+) => fetchWithBudget(url, tries, delay, "regular", fetchImpl, free);
 
 function kmaResponse(code: string, items?: unknown[]): Response {
   return Response.json({
@@ -95,4 +104,48 @@ test("반복 실패나 항목 없는 정상 응답을 자료 없음으로 숨기
       return true;
     },
   );
+});
+
+test("첫 요청만 정규 예산을 쓰고, 예산이 없으면 요청을 보내지 않는다", async () => {
+  const buckets: KmaBucket[] = [];
+  let calls = 0;
+  const down = async () => {
+    calls++;
+    return new Response(null, { status: 503 });
+  };
+  await assert.rejects(
+    fetchWithBudget("https://example.test", 3, 0, "regular", down, {
+      take: async (bucket) => {
+        buckets.push(bucket);
+      },
+    }),
+  );
+  assert.deepEqual(buckets, ["regular", "retry", "retry"]);
+  assert.equal(calls, 3);
+
+  calls = 0;
+  await assert.rejects(
+    fetchWithBudget("https://example.test", 3, 0, "regular", down, {
+      take: async () => {
+        throw new KmaBudgetError("상한");
+      },
+    }),
+    KmaBudgetError,
+  );
+  assert.equal(calls, 0);
+
+  // 재시도 예산만 없으면 실제 요청 실패를 원인으로 남긴다.
+  await assert.rejects(
+    fetchWithBudget("https://example.test", 3, 0, "regular", down, {
+      take: async (bucket) => {
+        if (bucket === "retry") throw new KmaBudgetError("상한");
+      },
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(String(error.cause), /503/);
+      return true;
+    },
+  );
+  assert.equal(calls, 1);
 });

@@ -161,6 +161,12 @@ test("commute days judge four points, keep the surviving source, and default to 
       { headers: { "Content-Type": "application/json" } },
     );
   };
+  let taken = 0;
+  const budget = {
+    take: async () => {
+      taken++;
+    },
+  };
   const unavailable = async () => {
     throw new Error("No database");
   };
@@ -183,8 +189,10 @@ test("commute days judge four points, keep the surviving source, and default to 
         assert.deepEqual(codes, ["11110"]);
         return { "11110": [{ pop: 80, rainCount: 9, samples: 12 }] };
       },
+      budget,
     );
     assert.equal(calls, 4);
+    assert.equal(taken, 4);
     assert.deepEqual(overnight.days[0].points[2].record, {
       pop: 80,
       rainCount: 9,
@@ -221,6 +229,7 @@ test("commute days judge four points, keep the surviving source, and default to 
       settings(8, 18),
       new Date("2026-11-02T03:00:00Z"),
       unavailable,
+      budget,
     );
     assert.equal(noon.defaultDay, "today");
     // A failed record read keeps the forecast.
@@ -238,6 +247,7 @@ test("commute days judge four points, keep the surviving source, and default to 
       settings(8, 18),
       new Date("2026-11-02T09:20:00Z"),
       unavailable,
+      budget,
     );
     assert.equal(evening.defaultDay, "tomorrow");
     assert.equal(evening.days[0].points[2].status, "elapsed");
@@ -248,6 +258,7 @@ test("commute days judge four points, keep the surviving source, and default to 
       settings(8, 18, 3),
       new Date("2026-11-02T03:00:00Z"),
       unavailable,
+      budget,
     );
     assert.deepEqual(
       longTrip.days[1].points.map((p) => p.targetTime.slice(11)),
@@ -258,6 +269,7 @@ test("commute days judge four points, keep the surviving source, and default to 
       settings(8, 18),
       new Date("2026-11-02T11:00:00Z"),
       unavailable,
+      budget,
     );
     assert.equal(night.days[0].verdict, "elapsed");
   } finally {

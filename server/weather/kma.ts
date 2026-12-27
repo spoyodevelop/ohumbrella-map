@@ -1,3 +1,4 @@
+import type { KmaBucket } from "../kmaBudget.ts";
 import { loadServerEnv, requireKmaServiceKey } from "../env.ts";
 import { reportServerError, reportServerWarning } from "../monitoring.ts";
 import { distinctGrids, sigunguMap, type DistinctGrid } from "./gridMap.ts";
@@ -14,6 +15,7 @@ import {
   type KmaObservationItem,
 } from "./kmaParse.ts";
 import { fetchKmaWithRetry } from "./kmaClient.ts";
+import { kmaOutage } from "./kmaOutage.ts";
 import { exceedsGridFailureLimit, GridFailureError } from "./gridFailures.ts";
 import { collectGrids, type GridCollectOptions } from "./gridCollector.ts";
 import {
@@ -71,7 +73,12 @@ export async function checkCanaryNcstUpdated(
 
   const url = `${BASE_URL}/getUltraSrtNcst?pageNo=1&numOfRows=10&dataType=JSON&base_date=${baseDate}&base_time=${candidateBaseTime}&nx=60&ny=127&authKey=${serviceKey}`;
 
-  const result = await fetchKmaWithRetry<KmaObservationItem>(url, 2, 300);
+  const result = await fetchKmaWithRetry<KmaObservationItem>(
+    url,
+    2,
+    300,
+    "regular",
+  );
   if (result.kind === "items") {
     console.log(
       `[카나리 감지] 종로구에 실황 오픈 (${baseDate} ${candidateBaseTime})`,
@@ -90,6 +97,42 @@ export async function checkCanaryNcstUpdated(
     baseTime: candidateBaseTime,
     lastCheckOfRound,
   };
+}
+
+// 장애 뒤 복구 확인용. 재시도 없이 격자 1개만 요청하고, 응답이 없으면 던진다.
+export async function probeKma(): Promise<void> {
+  const { baseDate, baseTime } = getNcstBaseDateTime();
+  await fetchKmaWithRetry<KmaObservationItem>(
+    `${BASE_URL}/getUltraSrtNcst?pageNo=1&numOfRows=10&dataType=JSON&base_date=${baseDate}&base_time=${baseTime}&nx=60&ny=127&authKey=${requireKmaServiceKey()}`,
+    1,
+    0,
+    "retry",
+  );
+}
+
+// 회차마다 격자별 첫 요청만 정규 예산을 쓰고, 다시 받는 요청은 재시도 예산을 쓴다.
+interface RequestedGrids {
+  round: string;
+  gridKeys: Set<string>;
+}
+const requestedObservations: RequestedGrids = {
+  round: "",
+  gridKeys: new Set(),
+};
+const requestedForecasts: RequestedGrids = { round: "", gridKeys: new Set() };
+
+function firstRequestBucket(
+  requested: RequestedGrids,
+  round: string,
+  gridKey: string,
+): KmaBucket {
+  if (requested.round !== round) {
+    requested.round = round;
+    requested.gridKeys = new Set();
+  }
+  if (requested.gridKeys.has(gridKey)) return "retry";
+  requested.gridKeys.add(gridKey);
+  return "regular";
 }
 
 export interface GridSyncResult {
@@ -147,16 +190,18 @@ export async function syncObservations(
     `[실황 수집] 관측기준: ${obsTimeStr} (${grids.length}개 격자${gridKeys ? ", 실패 격자 재수집" : ""})`,
   );
 
-  const { results, failed, outagePauses } = await collectGrids(
+  const { results, failed, outagePauses, aborted } = await collectGrids(
     grids,
     (grid) =>
       fetchKmaWithRetry<KmaObservationItem>(
         `${BASE_URL}/getUltraSrtNcst?pageNo=1&numOfRows=10&dataType=JSON&base_date=${ncstDate}&base_time=${ncstTime}&nx=${grid.nx}&ny=${grid.ny}&authKey=${serviceKey}`,
         3,
         400,
+        firstRequestBucket(requestedObservations, obsTimeStr, grid.gridKey),
       ),
     collectOptions("실황"),
   );
+  if (aborted && outagePauses > 0) kmaOutage.trip();
   logFailedGrids("실황", failed);
   const failedGridKeys = failed.map((f) => f.grid.gridKey);
 
@@ -270,16 +315,18 @@ export async function syncForecasts(
     `[단기예보 수집] 발표기준: ${baseTimeStr} (${grids.length}개 격자${gridKeys ? ", 실패 격자 재수집" : ""})`,
   );
 
-  const { results, failed, outagePauses } = await collectGrids(
+  const { results, failed, outagePauses, aborted } = await collectGrids(
     grids,
     (grid) =>
       fetchKmaWithRetry<KmaForecastItem>(
         `${BASE_URL}/getVilageFcst?pageNo=1&numOfRows=150&dataType=JSON&base_date=${fcstDate}&base_time=${fcstTime}&nx=${grid.nx}&ny=${grid.ny}&authKey=${serviceKey}`,
         2,
         400,
+        firstRequestBucket(requestedForecasts, baseTimeStr, grid.gridKey),
       ),
     collectOptions("단기예보"),
   );
+  if (aborted && outagePauses > 0) kmaOutage.trip();
   logFailedGrids("예보", failed);
   const failedGridKeys = failed.map((f) => f.grid.gridKey);
 
