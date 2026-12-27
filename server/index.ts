@@ -2,7 +2,7 @@ import { app } from "./api.ts";
 import { assertDbReady } from "./db.ts";
 import { startWorker } from "./worker.ts";
 import { assertKmaSourceReady } from "./weather/kmaSource.ts";
-import { loadServerEnv, requireKmaServiceKey } from "./env.ts";
+import { loadServerEnv } from "./env.ts";
 import { flushMonitoring, reportServerError } from "./monitoring.ts";
 
 loadServerEnv();
@@ -11,7 +11,6 @@ const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3001;
 
 (async () => {
   try {
-    requireKmaServiceKey();
     const kmaSource = assertKmaSourceReady();
     await assertDbReady();
     app.listen(PORT, () => {

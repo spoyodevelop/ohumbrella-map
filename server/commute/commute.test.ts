@@ -170,8 +170,8 @@ test("commute days judge four points, keep the surviving source, and default to 
   const unavailable = async () => {
     throw new Error("No database");
   };
-  const previous = process.env.KMA_SERVICE_KEY;
-  process.env.KMA_SERVICE_KEY = "test-key";
+  const previous = process.env.DATA_GO_KR_SERVICE_KEY;
+  process.env.DATA_GO_KR_SERVICE_KEY = "test-key";
   try {
     const settings = (homeHour: number, workHour: number, travelHours = 1) => ({
       version: 1 as const,
@@ -274,7 +274,7 @@ test("commute days judge four points, keep the surviving source, and default to 
     assert.equal(night.days[0].verdict, "elapsed");
   } finally {
     globalThis.fetch = original;
-    if (previous === undefined) delete process.env.KMA_SERVICE_KEY;
-    else process.env.KMA_SERVICE_KEY = previous;
+    if (previous === undefined) delete process.env.DATA_GO_KR_SERVICE_KEY;
+    else process.env.DATA_GO_KR_SERVICE_KEY = previous;
   }
 });
