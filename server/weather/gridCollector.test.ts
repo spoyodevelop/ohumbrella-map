@@ -110,3 +110,24 @@ test("호출 예산이 없으면 쉬지 않고 바로 멈춘다", async () => {
   assert.equal(r.aborted, true);
   assert.deepEqual(sleeps, []);
 });
+
+test("기본값은 동시에 3개까지만 보내고 묶음마다 1초 쉰다", async () => {
+  const { sleep, sleeps } = recorder();
+  const grids = Array.from({ length: 238 }, (_, i) => i);
+  let active = 0;
+  let peak = 0;
+  const r = await collectGrids(
+    grids,
+    async (g) => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setImmediate(resolve));
+      active--;
+      return g;
+    },
+    { sleep },
+  );
+  assert.equal(r.results.length, 238);
+  assert.equal(peak, 3);
+  assert.deepEqual(sleeps, Array(80).fill(1000));
+});
