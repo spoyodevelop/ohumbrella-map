@@ -51,6 +51,6 @@ test("하루 종일 응답이 없어도 호출이 불어나지 않는다", async
 
   const used = await db.execute("SELECT sum(used) AS n FROM kma_call_budget");
   t.diagnostic(`24시간 호출 ${calls}번, 예산 차감 ${used.rows[0].n}번`);
-  assert.ok(calls >= 120 && calls <= 300, `호출 ${calls}번`);
+  assert.ok(calls >= 30 && calls <= 100, `호출 ${calls}번`);
   assert.ok(Number(used.rows[0].n) >= calls);
 });

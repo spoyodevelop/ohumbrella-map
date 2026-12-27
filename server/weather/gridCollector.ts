@@ -24,6 +24,11 @@ export interface GridCollectResult<G, R> {
   aborted: boolean;
 }
 
+// 짧은 시간에 요청이 몰리면 기상청 방화벽이 IP를 막을 수 있어 천천히 보낸다.
+// 238개 격자를 3개씩 1초 간격으로 보내면 80초 남짓과 응답 시간이 걸린다.
+const CHUNK_SIZE = 3;
+const CHUNK_GAP_MS = 1_000;
+
 const defaultSleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -42,8 +47,8 @@ export async function collectGrids<G, R>(
   grids: G[],
   fetchOne: (grid: G) => Promise<R>,
   {
-    chunkSize = 12,
-    chunkGapMs = 150,
+    chunkSize = CHUNK_SIZE,
+    chunkGapMs = CHUNK_GAP_MS,
     outagePauseMs = 40_000,
     maxOutagePauses = 4,
     finalRetryDelayMs = 30_000,
