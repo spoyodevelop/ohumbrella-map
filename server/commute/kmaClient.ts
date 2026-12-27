@@ -1,5 +1,5 @@
-import { requireKmaServiceKey } from "../env.ts";
 import { kmaBudget, type KmaBudget } from "../kmaBudget.ts";
+import { kmaRequestUrl } from "../weather/kmaSource.ts";
 import type { ForecastSource } from "../../shared/commute.ts";
 
 interface ApiResponse {
@@ -24,8 +24,6 @@ export interface ForecastResult {
   issuedAt: string;
   hourly: ForecastHour[];
 }
-const ROOT =
-  "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0";
 const stamp = (d: Date) => d.toISOString().slice(0, 16).replace("T", " ");
 
 export function forecastRound(source: ForecastSource, now: Date): Date {
@@ -77,19 +75,17 @@ async function fetchForecast(
     last.setUTCHours(23, 59, 0, 0);
     const end = stamp(last);
     for (let page = 1; (page - 1) * 1000 < totalCount; page++) {
-      const url = new URL(
-        `${ROOT}/${source === "ultra" ? "getUltraSrtFcst" : "getVilageFcst"}`,
+      const url = kmaRequestUrl(
+        source === "ultra" ? "getUltraSrtFcst" : "getVilageFcst",
+        {
+          baseDate: round.toISOString().slice(0, 10).replaceAll("-", ""),
+          baseTime: round.toISOString().slice(11, 16).replace(":", ""),
+          nx: grid.nx,
+          ny: grid.ny,
+          numOfRows: 1000,
+          pageNo: page,
+        },
       );
-      url.search = new URLSearchParams({
-        authKey: requireKmaServiceKey(),
-        pageNo: String(page),
-        numOfRows: "1000",
-        dataType: "JSON",
-        base_date: round.toISOString().slice(0, 10).replaceAll("-", ""),
-        base_time: round.toISOString().slice(11, 16).replace(":", ""),
-        nx: String(grid.nx),
-        ny: String(grid.ny),
-      }).toString();
       await budget.take("commute");
       const response = await fetch(url);
       if (!response.ok) throw new Error("Forecast HTTP failure");
