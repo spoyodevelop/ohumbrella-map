@@ -143,8 +143,8 @@ export function startWorker(
     }
   }
 
-  // 매시간 40~58분 사이 2분 간격으로 새 실황 확인
-  registerSchedule("40-58/2 * * * *", async () => {
+  // 매시 40·50·58분에 새 실황 확인
+  registerSchedule("40,50,58 * * * *", async () => {
     const checkedAt = new Date();
     const round = getNcstBaseDateTime(checkedAt);
     const roundKey = `${round.baseDate} ${round.baseTime}`;
@@ -188,7 +188,7 @@ export function startWorker(
             checkedAt,
           );
         } catch (err) {
-          // 카나리 1개 요청 실패는 2분 뒤 다음 확인에서 다시 본다.
+          // 카나리 1개 요청 실패는 다음 확인에서 다시 본다.
           // 회차 끝까지 실패하면 장애로 보고 확인 간격을 늘린다.
           if (lastCheck) kmaOutage.trip();
           await reportRoundFailure(

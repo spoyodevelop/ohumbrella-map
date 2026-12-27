@@ -40,7 +40,7 @@ test("하루 종일 응답이 없어도 호출이 불어나지 않는다", async
   for (let minute = 14 * 60 + 19; minute < 38 * 60 + 19; minute++) {
     const m = minute % 60;
     const h = Math.floor(minute / 60) % 24;
-    if (m >= 40 && m % 2 === 0) void observation();
+    if (m === 40 || m === 50 || m === 58) void observation();
     if (m === 20 && h % 3 === 2) void forecast();
     if (m % 10 === 5) void forecastRetry();
     for (let step = 0; step < 15; step++) {
