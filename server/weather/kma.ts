@@ -1,5 +1,5 @@
 import type { KmaBucket } from "../kmaBudget.ts";
-import { loadServerEnv, requireKmaServiceKey } from "../env.ts";
+import { loadServerEnv } from "../env.ts";
 import { reportServerError, reportServerWarning } from "../monitoring.ts";
 import { distinctGrids, sigunguMap, type DistinctGrid } from "./gridMap.ts";
 import {
@@ -14,6 +14,7 @@ import {
   type KmaForecastItem,
   type KmaObservationItem,
 } from "./kmaParse.ts";
+import { kmaRequestUrl } from "./kmaSource.ts";
 import { fetchKmaWithRetry } from "./kmaClient.ts";
 import { kmaOutage } from "./kmaOutage.ts";
 import { exceedsGridFailureLimit, GridFailureError } from "./gridFailures.ts";
@@ -37,9 +38,6 @@ import { refreshWinterRainfall } from "./rainfallStore.ts";
 
 loadServerEnv();
 
-const BASE_URL =
-  "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0";
-
 function gridRegionNames(grid: DistinctGrid): string {
   return grid.sigunguCodes
     .map((code) => sigunguMap.get(code)?.name ?? code)
@@ -52,7 +50,6 @@ export async function checkCanaryNcstUpdated(
   lastKnownRound: string,
   checkedAt = new Date(),
 ) {
-  const serviceKey = requireKmaServiceKey();
   const kst = new Date(checkedAt.getTime() + 9 * 60 * 60 * 1000);
   const lastCheckOfRound = isLastNcstCheckOfRound(checkedAt);
   const currentHour = kst.getUTCHours();
@@ -71,7 +68,13 @@ export async function checkCanaryNcstUpdated(
     };
   }
 
-  const url = `${BASE_URL}/getUltraSrtNcst?pageNo=1&numOfRows=10&dataType=JSON&base_date=${baseDate}&base_time=${candidateBaseTime}&nx=60&ny=127&authKey=${serviceKey}`;
+  const url = kmaRequestUrl("getUltraSrtNcst", {
+    baseDate,
+    baseTime: candidateBaseTime,
+    nx: 60,
+    ny: 127,
+    numOfRows: 10,
+  });
 
   const result = await fetchKmaWithRetry<KmaObservationItem>(
     url,
@@ -103,7 +106,13 @@ export async function checkCanaryNcstUpdated(
 export async function probeKma(): Promise<void> {
   const { baseDate, baseTime } = getNcstBaseDateTime();
   await fetchKmaWithRetry<KmaObservationItem>(
-    `${BASE_URL}/getUltraSrtNcst?pageNo=1&numOfRows=10&dataType=JSON&base_date=${baseDate}&base_time=${baseTime}&nx=60&ny=127&authKey=${requireKmaServiceKey()}`,
+    kmaRequestUrl("getUltraSrtNcst", {
+      baseDate,
+      baseTime,
+      nx: 60,
+      ny: 127,
+      numOfRows: 10,
+    }),
     1,
     0,
     "retry",
@@ -179,7 +188,6 @@ export async function syncObservations(
   round = getNcstBaseDateTime(),
   gridKeys?: string[],
 ): Promise<GridSyncResult> {
-  const serviceKey = requireKmaServiceKey();
   const { baseDate: ncstDate, baseTime: ncstTime } = round;
   const obsTimeStr = `${ncstDate.slice(0, 4)}-${ncstDate.slice(4, 6)}-${ncstDate.slice(6, 8)} ${ncstTime.slice(0, 2)}:00`;
   const createdAt = new Date().toISOString();
@@ -194,7 +202,13 @@ export async function syncObservations(
     grids,
     (grid) =>
       fetchKmaWithRetry<KmaObservationItem>(
-        `${BASE_URL}/getUltraSrtNcst?pageNo=1&numOfRows=10&dataType=JSON&base_date=${ncstDate}&base_time=${ncstTime}&nx=${grid.nx}&ny=${grid.ny}&authKey=${serviceKey}`,
+        kmaRequestUrl("getUltraSrtNcst", {
+          baseDate: ncstDate,
+          baseTime: ncstTime,
+          nx: grid.nx,
+          ny: grid.ny,
+          numOfRows: 10,
+        }),
         3,
         400,
         firstRequestBucket(requestedObservations, obsTimeStr, grid.gridKey),
@@ -305,7 +319,6 @@ export async function syncForecasts(
   round = getVilageBaseDateTime(),
   gridKeys?: string[],
 ): Promise<GridSyncResult> {
-  const serviceKey = requireKmaServiceKey();
   const { baseDate: fcstDate, baseTime: fcstTime } = round;
   const baseTimeStr = `${fcstDate.slice(0, 4)}-${fcstDate.slice(4, 6)}-${fcstDate.slice(6, 8)} ${fcstTime.slice(0, 2)}:00`;
   const createdAt = new Date().toISOString();
@@ -319,7 +332,13 @@ export async function syncForecasts(
     grids,
     (grid) =>
       fetchKmaWithRetry<KmaForecastItem>(
-        `${BASE_URL}/getVilageFcst?pageNo=1&numOfRows=150&dataType=JSON&base_date=${fcstDate}&base_time=${fcstTime}&nx=${grid.nx}&ny=${grid.ny}&authKey=${serviceKey}`,
+        kmaRequestUrl("getVilageFcst", {
+          baseDate: fcstDate,
+          baseTime: fcstTime,
+          nx: grid.nx,
+          ny: grid.ny,
+          numOfRows: 150,
+        }),
         2,
         400,
         firstRequestBucket(requestedForecasts, baseTimeStr, grid.gridKey),

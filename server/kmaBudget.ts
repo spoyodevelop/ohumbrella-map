@@ -2,6 +2,7 @@ import type { Client } from "@libsql/client";
 import { reportServerError } from "./monitoring.ts";
 
 // 기상청 API 하루 호출 상한. KST 자정에 새로 시작하고 합계는 13,000번이다.
+// 공공데이터포털 한도는 기능별 10,000번이다. 실황에 재시도가 전부 몰려도 9,952번이다.
 // 정규 수집은 최대 7,856번(실황 238×24, 예보 238×8, 새 실황 확인 10×24)을 쓴다.
 export const KMA_DAILY_LIMITS = {
   regular: 8_000, // 회차마다 격자별 첫 요청
