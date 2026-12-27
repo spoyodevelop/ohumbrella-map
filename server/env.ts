@@ -18,6 +18,13 @@ export function requireKmaServiceKey(): string {
   return key;
 }
 
+// 공공데이터포털은 키를 인코딩된 형태로도 준다. 요청할 때 다시 인코딩하므로 풀어서 돌려준다.
+export function requireDataGoKrServiceKey(): string {
+  const key = process.env.DATA_GO_KR_SERVICE_KEY?.trim();
+  if (!key) throw new Error("DATA_GO_KR_SERVICE_KEY 환경 변수가 필요합니다.");
+  return key.includes("%") ? decodeURIComponent(key) : key;
+}
+
 export function requireTursoDatabaseUrl(): string {
   const url = process.env.TURSO_DATABASE_URL?.trim();
   if (!url) throw new Error("TURSO_DATABASE_URL 환경 변수가 필요합니다.");

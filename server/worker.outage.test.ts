@@ -6,6 +6,7 @@ test("하루 종일 응답이 없어도 호출이 불어나지 않는다", async
   Object.assign(process.env, {
     TURSO_DATABASE_URL: "file::memory:",
     KMA_SERVICE_KEY: "test-key",
+    KMA_SOURCE: "hub",
     HEALTHCHECK_NCST_URL: "",
     HEALTHCHECK_FCST_URL: "",
     SENTRY_DSN: "",

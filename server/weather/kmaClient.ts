@@ -6,6 +6,10 @@ import {
 } from "../kmaBudget.ts";
 
 interface KmaApiResponse<T> {
+  // 공공데이터포털이 키·한도 문제로 거절할 때의 형식
+  OpenAPI_ServiceResponse?: {
+    cmmMsgHeader?: { errMsg?: string; returnReasonCode?: string };
+  };
   response?: {
     header?: {
       resultCode: string;
@@ -43,9 +47,17 @@ export async function fetchKmaWithRetry<T>(
         signal: AbortSignal.timeout(8000),
       });
       if (!response.ok) {
-        throw new Error(`HTTP Error ${response.status}`);
+        const body = await response.text().catch(() => "");
+        const reason = /errMsg"?\s*[:>]\s*"?([^"<]+)/.exec(body)?.[1];
+        throw new Error(
+          `HTTP Error ${response.status}${reason ? ` ${reason}` : ""}`,
+        );
       }
       const data = (await response.json()) as KmaApiResponse<T>;
+      const rejected = data?.OpenAPI_ServiceResponse?.cmmMsgHeader;
+      if (rejected) {
+        throw new Error(`[${rejected.returnReasonCode}] ${rejected.errMsg}`);
+      }
       const header = data?.response?.header;
       if (!header) {
         throw new Error("응답 헤더 없음");

@@ -149,3 +149,23 @@ test("첫 요청만 정규 예산을 쓰고, 예산이 없으면 요청을 보�
   );
   assert.equal(calls, 1);
 });
+
+test("공공데이터포털이 거절한 이유를 에러에 남긴다", async () => {
+  const body = {
+    OpenAPI_ServiceResponse: {
+      cmmMsgHeader: { errMsg: "SERVICE_KEY_IS_NULL", returnReasonCode: "20" },
+    },
+  };
+  for (const status of [200, 401]) {
+    await assert.rejects(
+      fetchKmaWithRetry("https://example.test", 1, 0, async () =>
+        Response.json(body, { status }),
+      ),
+      (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.match(String(error.cause), /SERVICE_KEY_IS_NULL/);
+        return true;
+      },
+    );
+  }
+});
