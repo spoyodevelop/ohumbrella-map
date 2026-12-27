@@ -22,6 +22,8 @@ export function initMonitoring(): void {
     dsn: process.env.SENTRY_DSN!.trim(),
     environment: process.env.VERCEL_ENV ?? "production",
     tracesSampleRate: 0,
+    // 공공데이터포털은 Sentry가 붙이는 baggage 헤더가 있으면 400으로 거절한다.
+    tracePropagationTargets: [],
   });
 }
 
